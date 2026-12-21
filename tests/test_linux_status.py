@@ -24,6 +24,7 @@ def invoke(library, command, argument=b""):
     function.argtypes = [ctypes.c_char_p, ctypes.c_uint32, callback_type]
     function.restype = ctypes.c_int
     function(argument or None, len(argument), callback)
+    assert len(chunks) == 1, (command, len(chunks))
     return "".join(chunks)
 
 
@@ -52,6 +53,9 @@ def main():
         result = invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")
         assert "FINISHED" in result and "bytes=" in result and "log=" in result, result
         assert "status-test-done" in invoke(library, "OsCpLinuxOutput", b"oscp-linpeas")
+        (stage / "oscp-linpeas.log").write_bytes(b"x" * 300000 + b"status-test-tail\n")
+        large = invoke(library, "OsCpLinuxOutput", b"oscp-linpeas")
+        assert large.startswith("[showing last 256 KiB]\n") and "status-test-tail" in large
         print("Linux status transitions: NOT_STARTED -> RUNNING -> FINISHED; output readable")
 
 

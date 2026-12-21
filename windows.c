@@ -310,17 +310,22 @@ static int output_tool(char *args, uint32_t size, sliver_output cb) {
     LARGE_INTEGER length;
     if (!GetFileSizeEx(file, &length)) { CloseHandle(file); return emit(cb, "ERROR: cannot read output size\n"); }
     const DWORD max_bytes = 262144;
+    const char *notice = "[showing last 256 KiB]\n";
+    size_t prefix = 0;
     if (length.QuadPart > max_bytes) {
         LARGE_INTEGER offset; offset.QuadPart = -((LONGLONG)max_bytes);
-        SetFilePointerEx(file, offset, NULL, FILE_END);
-        emit(cb, "[showing last 256 KiB]\n");
+        if (!SetFilePointerEx(file, offset, NULL, FILE_END)) {
+            CloseHandle(file); return emit(cb, "ERROR: cannot seek output\n");
+        }
+        prefix = strlen(notice);
     }
-    char *buffer = (char *)malloc(max_bytes + 1);
+    char *buffer = (char *)malloc(max_bytes + prefix);
     if (!buffer) { CloseHandle(file); return emit(cb, "ERROR: out of memory\n"); }
+    if (prefix) memcpy(buffer, notice, prefix);
     DWORD read = 0;
-    BOOL ok = ReadFile(file, buffer, max_bytes, &read, NULL);
+    BOOL ok = ReadFile(file, buffer + prefix, max_bytes, &read, NULL);
     CloseHandle(file);
-    if (ok && read && cb) cb(buffer, (int)read);
+    if (ok && read && cb) cb(buffer, (int)(prefix + read));
     if (ok && !read) emit(cb, "[no output yet]\n");
     if (!ok) emit(cb, "ERROR: reading output failed\n");
     free(buffer);

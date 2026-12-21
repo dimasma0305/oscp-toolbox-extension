@@ -211,13 +211,19 @@ static int output_tool(char *args, uint32_t size, sliver_output cb) {
     int file = open(log_path, O_RDONLY);
     if (file < 0) return emit(cb, "ERROR: no output file yet\n");
     off_t length = lseek(file, 0, SEEK_END);
-    if (length > 262144) { lseek(file, -262144, SEEK_END); emit(cb, "[showing last 256 KiB]\n"); }
-    else lseek(file, 0, SEEK_SET);
-    char *buffer = (char *)malloc(262144);
+    if (length < 0) { close(file); return emit(cb, "ERROR: cannot read output size\n"); }
+    const char *notice = "[showing last 256 KiB]\n";
+    size_t prefix = 0;
+    if (length > 262144) {
+        if (lseek(file, -262144, SEEK_END) < 0) { close(file); return emit(cb, "ERROR: cannot seek output\n"); }
+        prefix = strlen(notice);
+    } else lseek(file, 0, SEEK_SET);
+    char *buffer = (char *)malloc(262144 + prefix);
     if (!buffer) { close(file); return emit(cb, "ERROR: out of memory\n"); }
-    ssize_t n = read(file, buffer, 262144);
+    if (prefix) memcpy(buffer, notice, prefix);
+    ssize_t n = read(file, buffer + prefix, 262144);
     close(file);
-    if (n > 0 && cb) cb(buffer, (int)n);
+    if (n > 0 && cb) cb(buffer, (int)(prefix + n));
     if (n == 0) emit(cb, "[no output yet]\n");
     if (n < 0) emit(cb, "ERROR: reading output failed\n");
     free(buffer);
