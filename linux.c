@@ -13,7 +13,7 @@
 
 typedef int (*sliver_output)(char *, int);
 extern const unsigned char toolkit_start[], toolkit_end[];
-static const char *stage_dir = "/tmp/oscp-linux-tools-1.0.0";
+static const char *stage_dir = "/tmp/oscp-linux-tools-1.0.1";
 
 struct tool { const char *name; const char *file; int shell; int ligolo; };
 static const struct tool tools[] = {

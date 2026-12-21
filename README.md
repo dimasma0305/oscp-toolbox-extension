@@ -37,8 +37,8 @@ oscp-linux-output oscp-linpeas
 The command returns a process ID and writes output to the target's temporary
 directory. The output reader returns the latest 256 KiB. This avoids waiting
 inside Sliver for long-running enumeration tools. Windows files are staged at
-`%TEMP%\oscp-win-tools-1.0.0`; Linux files at `/tmp/oscp-linux-tools-1.0.0`.
-Sift is staged separately at `%TEMP%\oscp-sift-1.0.0`.
+`%TEMP%\oscp-win-tools-1.0.1`; Linux files at `/tmp/oscp-linux-tools-1.0.1`.
+Sift is staged separately at `%TEMP%\oscp-sift-1.0.1`.
 
 ## Build from local copies
 

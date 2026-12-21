@@ -22,7 +22,7 @@ struct tool { const char *name; const wchar_t *file; enum tool_kind kind; };
 static const struct tool tools[] = {
     {"oscp-sift", L"sift.exe", TOOL_EXE},
 };
-static const wchar_t *stage_name = L"oscp-sift-1.0.0";
+static const wchar_t *stage_name = L"oscp-sift-1.0.1";
 #else
 static const struct tool tools[] = {
     {"oscp-godpotato", L"GodPotato-NET4.exe", TOOL_EXE},
@@ -42,7 +42,7 @@ static const struct tool tools[] = {
     {"oscp-powercat", L"Powercat-CLI.ps1", TOOL_PS1},
     {"oscp-snaffler-color", L"SnafflerColor-CLI.ps1", TOOL_PS1},
 };
-static const wchar_t *stage_name = L"oscp-win-tools-1.0.0";
+static const wchar_t *stage_name = L"oscp-win-tools-1.0.1";
 #endif
 
 static int emit(sliver_output cb, const char *message) {
@@ -127,7 +127,7 @@ static int ensure_staged(wchar_t *dir, size_t cap, sliver_output cb) {
         archive, dir);
     if (count < 0 || count >= (int)(sizeof(command)/sizeof(command[0])))
         return emit(cb, "ERROR: extraction command too long\n");
-    if (!wait_process(L"powershell.exe", command, 120000, cb)) return 0;
+    if (!wait_process(NULL, command, 120000, cb)) return 0;
     wchar_t check[MAX_PATH * 4];
     if (!path_join(check, sizeof(check)/sizeof(check[0]), dir, L"PrintSpoofer64.exe") ||
         GetFileAttributesW(check) == INVALID_FILE_ATTRIBUTES)
@@ -160,12 +160,12 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
     int count;
     switch (tools[index].kind) {
         case TOOL_PS1:
-            application = L"powershell.exe";
+            application = NULL;
             count = swprintf(command, sizeof(command)/sizeof(command[0]),
                 L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%ls\" %ls", file, wide_args);
             break;
         case TOOL_BAT:
-            application = L"cmd.exe";
+            application = NULL;
             count = swprintf(command, sizeof(command)/sizeof(command[0]), L"cmd.exe /d /c \"\"%ls\" %ls\"", file, wide_args);
             break;
         default:
