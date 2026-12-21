@@ -45,3 +45,5 @@ jobs:
                   assert manifest['commands']
                   assert all(c['files'][0]['path'] in archive.getnames() for c in manifest['commands'])
           PY
+      - name: Verify Linux status transitions
+        run: python3 tests/test_linux_status.py

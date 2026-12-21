@@ -70,6 +70,26 @@ static int ensure_staged(sliver_output cb) {
     return 1;
 }
 
+static int process_info(pid_t pid, unsigned long long *start, char *state) {
+    char path[64], line[1024];
+    snprintf(path, sizeof(path), "/proc/%ld/stat", (long)pid);
+    FILE *file = fopen(path, "r");
+    if (!file) return 0;
+    int ok = fgets(line, sizeof(line), file) != NULL;
+    fclose(file);
+    if (!ok) return 0;
+    char *rest = strrchr(line, ')');
+    if (!rest || rest[1] != ' ') return 0;
+    char *save = NULL;
+    for (int field = 3; field <= 22; field++) {
+        char *value = strtok_r(field == 3 ? rest + 2 : NULL, " ", &save);
+        if (!value) return 0;
+        if (field == 3) *state = value[0];
+        if (field == 22) *start = strtoull(value, NULL, 10);
+    }
+    return 1;
+}
+
 static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
     if (index >= sizeof(tools)/sizeof(tools[0])) return emit(cb, "ERROR: unknown tool\n");
     if (size > 4096) return emit(cb, "ERROR: arguments too long\n");
@@ -111,10 +131,61 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
         _exit(127);
     }
     wordfree(&parsed);
+    char state_name[100], state_path[256];
+    snprintf(state_name, sizeof(state_name), "%s.state", tools[index].name);
+    if (join(state_path, sizeof(state_path), state_name)) {
+        unsigned long long start = 0; char state = 0;
+        process_info(pid, &start, &state);
+        FILE *record = fopen(state_path, "w");
+        if (record) { fprintf(record, "%ld %llu\n", (long)pid, start); fclose(record); }
+    }
     char message[256];
     snprintf(message, sizeof(message), "STARTED %s pid=%ld; read output with oscp-linux-output %s\n",
              tools[index].name, (long)pid, tools[index].name);
     return emit(cb, message);
+}
+
+static int status_one(size_t index, sliver_output cb) {
+    char log_name[100], state_name[100], log_path[256], state_path[256];
+    snprintf(log_name, sizeof(log_name), "%s.log", tools[index].name);
+    snprintf(state_name, sizeof(state_name), "%s.state", tools[index].name);
+    if (!join(log_path, sizeof(log_path), log_name) || !join(state_path, sizeof(state_path), state_name))
+        return emit(cb, "ERROR: status path too long\n");
+    struct stat attrs;
+    int has_log = stat(log_path, &attrs) == 0;
+    unsigned long long bytes = has_log ? (unsigned long long)attrs.st_size : 0;
+    const char *status = has_log ? "UNTRACKED" : "NOT_STARTED";
+    long pid = 0;
+    FILE *record = fopen(state_path, "r");
+    if (record) {
+        unsigned long long saved = 0;
+        int valid = fscanf(record, "%ld %llu", &pid, &saved) == 2;
+        fclose(record);
+        if (valid && pid > 0) {
+            unsigned long long current = 0; char state = 0;
+            if (process_info((pid_t)pid, &current, &state) && saved && current == saved)
+                status = (state == 'Z' || state == 'X') ? "FINISHED" : "RUNNING";
+            else status = "FINISHED";
+        } else status = "UNKNOWN";
+    }
+    char message[500];
+    snprintf(message, sizeof(message), "%s %-11s pid=%ld bytes=%llu log=%s\n",
+             tools[index].name, status, pid, bytes, log_path);
+    return emit(cb, message);
+}
+
+static int status_tool(char *args, uint32_t size, sliver_output cb) {
+    if (size > 100) return emit(cb, "ERROR: tool name too long\n");
+    if (args && size) {
+        char name[101] = {0}; memcpy(name, args, size);
+        size_t len = strlen(name);
+        while (len && (name[len-1] == ' ' || name[len-1] == '\r' || name[len-1] == '\n')) name[--len] = 0;
+        for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++)
+            if (strcmp(name, tools[i].name) == 0) return status_one(i, cb);
+        return emit(cb, "ERROR: unknown tool name\n");
+    }
+    for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++) status_one(i, cb);
+    return 0;
 }
 
 static int output_tool(char *args, uint32_t size, sliver_output cb) {
@@ -150,3 +221,4 @@ EXPORT_TOOL(OsCpLSE, 1)
 EXPORT_TOOL(OsCpPspy, 2)
 EXPORT_TOOL(OsCpLinuxLigolo, 3)
 __attribute__((visibility("default"))) int OsCpLinuxOutput(char *a, uint32_t s, sliver_output c) { return output_tool(a,s,c); }
+__attribute__((visibility("default"))) int OsCpLinuxStatus(char *a, uint32_t s, sliver_output c) { return status_tool(a,s,c); }

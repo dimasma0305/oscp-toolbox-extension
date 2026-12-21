@@ -19,24 +19,30 @@ armory install oscp-linpeas --armory oscp-armory
 armory install oscp-sift --armory oscp-armory
 ```
 
-The first two packages expose all 16 Windows target tool commands and
-`oscp-tool-output`. The Linux package exposes four tool commands and
-`oscp-linux-output`. Sift has its own package because its source executable is
-large.
+The first two packages expose all 16 Windows target tool commands,
+`oscp-tool-output`, and `oscp-tool-status`. The Linux package exposes four
+tool commands, `oscp-linux-output`, and `oscp-linux-status`. Sift has its own
+package and `oscp-sift-status` because its source executable is large.
 
 Select a compatible session, then invoke a command. Tool arguments are one
 quoted string after `--` when they begin with a dash:
 
 ```text
 oscp-printspoofer -- '-c "cmd /c whoami"'
+oscp-tool-status
+oscp-tool-status oscp-printspoofer
 oscp-tool-output oscp-printspoofer
 oscp-linpeas
+oscp-linux-status
 oscp-linux-output oscp-linpeas
 ```
 
 The command returns a process ID and writes output to the target's temporary
-directory. The output reader returns the latest 256 KiB. This avoids waiting
-inside Sliver for long-running enumeration tools. Windows files are staged at
+directory. The status command reports `RUNNING`, `FINISHED`, `UNTRACKED`, or
+`NOT_STARTED`, plus the log path and size. `FINISHED` means the process exited;
+it does not establish that the tool succeeded. Runs launched before status
+tracking show `UNTRACKED`. The output reader returns the latest 256 KiB. This
+avoids waiting inside Sliver for long-running enumeration tools. Windows files are staged at
 `%TEMP%\oscp-win-tools-1.0.1`; Linux files at `/tmp/oscp-linux-tools-1.0.1`.
 Sift is staged separately at `%TEMP%\oscp-sift-1.0.1`.
 

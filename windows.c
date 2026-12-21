@@ -200,12 +200,82 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
         snprintf(output, sizeof(output), "ERROR: tool launch failed (%lu)\n", (unsigned long)GetLastError());
         return emit(cb, output);
     }
+    wchar_t state_path[MAX_PATH * 4];
+    if (swprintf(state_path, sizeof(state_path)/sizeof(state_path[0]), L"%ls\\%hs.state", dir, tools[index].name) > 0) {
+        FILETIME created, exited, kernel, user;
+        if (GetProcessTimes(process.hProcess, &created, &exited, &kernel, &user)) {
+            unsigned long long stamp = ((unsigned long long)created.dwHighDateTime << 32) | created.dwLowDateTime;
+            HANDLE state = CreateFileW(state_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                       NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (state != INVALID_HANDLE_VALUE) {
+                char record[100];
+                int n = snprintf(record, sizeof(record), "%lu %llu\n", (unsigned long)process.dwProcessId, stamp);
+                DWORD written = 0;
+                if (n > 0) WriteFile(state, record, (DWORD)n, &written, NULL);
+                CloseHandle(state);
+            }
+        }
+    }
     char output[800];
     snprintf(output, sizeof(output), "STARTED %s pid=%lu; read output with oscp-tool-output %s\n",
              tools[index].name, (unsigned long)process.dwProcessId, tools[index].name);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     return emit(cb, output);
+}
+
+static int status_one(size_t index, sliver_output cb) {
+    wchar_t dir[MAX_PATH * 4], log_path[MAX_PATH * 4], state_path[MAX_PATH * 4];
+    if (!stage_dir(dir, sizeof(dir)/sizeof(dir[0])) ||
+        swprintf(log_path, sizeof(log_path)/sizeof(log_path[0]), L"%ls\\%hs.log", dir, tools[index].name) < 0 ||
+        swprintf(state_path, sizeof(state_path)/sizeof(state_path[0]), L"%ls\\%hs.state", dir, tools[index].name) < 0)
+        return emit(cb, "ERROR: status path unavailable\n");
+    WIN32_FILE_ATTRIBUTE_DATA attrs;
+    int has_log = GetFileAttributesExW(log_path, GetFileExInfoStandard, &attrs) != 0;
+    unsigned long long bytes = has_log ? ((unsigned long long)attrs.nFileSizeHigh << 32) | attrs.nFileSizeLow : 0;
+    HANDLE state = CreateFileW(state_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    const char *status = has_log ? "UNTRACKED" : "NOT_STARTED";
+    unsigned long pid = 0;
+    if (state != INVALID_HANDLE_VALUE) {
+        char record[100] = {0}; DWORD read = 0; unsigned long long stamp = 0;
+        BOOL ok = ReadFile(state, record, sizeof(record)-1, &read, NULL);
+        CloseHandle(state);
+        if (ok && sscanf(record, "%lu %llu", &pid, &stamp) == 2) {
+            HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+            if (process) {
+                FILETIME created, exited, kernel, user;
+                unsigned long long actual = 0;
+                if (GetProcessTimes(process, &created, &exited, &kernel, &user))
+                    actual = ((unsigned long long)created.dwHighDateTime << 32) | created.dwLowDateTime;
+                if (actual == stamp)
+                    status = WaitForSingleObject(process, 0) == WAIT_TIMEOUT ? "RUNNING" : "FINISHED";
+                else status = "FINISHED";
+                CloseHandle(process);
+            } else status = GetLastError() == ERROR_ACCESS_DENIED ? "UNKNOWN" : "FINISHED";
+        } else status = "UNKNOWN";
+    }
+    char path[4096] = {0};
+    if (!WideCharToMultiByte(CP_UTF8, 0, log_path, -1, path, sizeof(path), NULL, NULL))
+        strcpy(path, "<path unavailable>");
+    char message[4600];
+    snprintf(message, sizeof(message), "%s %-11s pid=%lu bytes=%llu log=%s\n",
+             tools[index].name, status, pid, bytes, path);
+    return emit(cb, message);
+}
+
+static int status_tool(char *args, uint32_t size, sliver_output cb) {
+    if (size > 100) return emit(cb, "ERROR: tool name too long\n");
+    if (args && size) {
+        char name[101] = {0}; memcpy(name, args, size);
+        size_t len = strlen(name);
+        while (len && (name[len-1] == ' ' || name[len-1] == '\r' || name[len-1] == '\n')) name[--len] = 0;
+        for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++)
+            if (strcmp(name, tools[i].name) == 0) return status_one(i, cb);
+        return emit(cb, "ERROR: unknown tool name\n");
+    }
+    for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++) status_one(i, cb);
+    return 0;
 }
 
 static int output_tool(char *args, uint32_t size, sliver_output cb) {
@@ -249,6 +319,7 @@ static int output_tool(char *args, uint32_t size, sliver_output cb) {
 #ifdef TOOLBOX_SIFT
 __declspec(dllexport) int __stdcall OsCpSift(char *a, uint32_t s, sliver_output c) { return run_tool(0,a,s,c); }
 __declspec(dllexport) int __stdcall OsCpSiftOutput(char *a, uint32_t s, sliver_output c) { return output_tool(a,s,c); }
+__declspec(dllexport) int __stdcall OsCpSiftStatus(char *a, uint32_t s, sliver_output c) { return status_tool(a,s,c); }
 #else
 #define EXPORT_TOOL(symbol, index) __declspec(dllexport) int __stdcall symbol(char *a, uint32_t s, sliver_output c) { return run_tool(index,a,s,c); }
 EXPORT_TOOL(OsCpGodPotato, 0)
@@ -268,4 +339,5 @@ EXPORT_TOOL(OsCpConPty, 13)
 EXPORT_TOOL(OsCpPowercat, 14)
 EXPORT_TOOL(OsCpSnafflerColor, 15)
 __declspec(dllexport) int __stdcall OsCpToolOutput(char *a, uint32_t s, sliver_output c) { return output_tool(a,s,c); }
+__declspec(dllexport) int __stdcall OsCpToolStatus(char *a, uint32_t s, sliver_output c) { return status_tool(a,s,c); }
 #endif

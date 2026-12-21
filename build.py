@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build three signed Sliver extension packages from the local OSCP tool copies."""
+"""Build four signed Sliver extension packages from the local OSCP tool copies."""
 
 import argparse
 import base64
@@ -39,6 +39,7 @@ WIN_COMMANDS = [
     ("oscp-powercat", "OsCpPowercat"),
     ("oscp-snaffler-color", "OsCpSnafflerColor"),
     ("oscp-tool-output", "OsCpToolOutput"),
+    ("oscp-tool-status", "OsCpToolStatus"),
 ]
 LINUX_COMMANDS = [
     ("oscp-linpeas", "OsCpLinPEAS"),
@@ -46,8 +47,9 @@ LINUX_COMMANDS = [
     ("oscp-pspy", "OsCpPspy"),
     ("oscp-ligolo-agent", "OsCpLinuxLigolo"),
     ("oscp-linux-output", "OsCpLinuxOutput"),
+    ("oscp-linux-status", "OsCpLinuxStatus"),
 ]
-SIFT_COMMANDS = [("oscp-sift", "OsCpSift"), ("oscp-sift-output", "OsCpSiftOutput")]
+SIFT_COMMANDS = [("oscp-sift", "OsCpSift"), ("oscp-sift-output", "OsCpSiftOutput"), ("oscp-sift-status", "OsCpSiftStatus")]
 
 
 def call(*argv):
@@ -57,17 +59,17 @@ def call(*argv):
 def package_manifest(name, commands, filename, os_name, description):
     return {
         "name": name,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "extension_author": "OSCP workspace",
         "original_author": "Third-party tool authors; see THIRD_PARTY.md",
         "repo_url": REPO_URL,
         "commands": [
             {
                 "command_name": command,
-                "help": f"{description}: {command}",
+                "help": description,
                 "entrypoint": entrypoint,
                 "files": [{"os": os_name, "arch": "amd64", "path": filename}],
-                "arguments": [{"name": "args", "type": "string", "desc": "Tool arguments or output command name", "optional": True}],
+                "arguments": [{"name": "args", "type": "string", "desc": "Tool name or arguments", "optional": True}],
             }
             for command, entrypoint in commands
         ],
@@ -113,7 +115,7 @@ def windows_core(tools, out):
     packages = []
     for name, commands in [("oscp-windows-tools-a", WIN_COMMANDS[:8]),
                            ("oscp-windows-tools-b", WIN_COMMANDS[8:])]:
-        manifest = package_manifest(name, commands, dll.name, "windows", "Run embedded Windows tool")
+        manifest = package_manifest(name, commands, dll.name, "windows", "OSCP target tool")
         packages.append(create_archive(out, commands[0][0], manifest, dll))
     return packages
 
@@ -135,7 +137,7 @@ def linux_core(tools, out):
     )
     binary = out / "linux-toolbox.so"
     call("gcc", "-std=c11", "-O2", "-fPIC", "-shared", "-s", "-o", str(binary), str(HERE / "linux.c"), str(assembly))
-    manifest = package_manifest("oscp-linux-tools", LINUX_COMMANDS, binary.name, "linux", "Run an embedded Linux target tool")
+    manifest = package_manifest("oscp-linux-tools", LINUX_COMMANDS, binary.name, "linux", "OSCP target tool")
     return [create_archive(out, "oscp-linpeas", manifest, binary)]
 
 
@@ -149,7 +151,7 @@ def windows_sift(tools, out):
     call("x86_64-w64-mingw32-windres", str(resource), "-O", "coff", "-o", str(object_path))
     dll = out / "sift-toolbox.dll"
     call("x86_64-w64-mingw32-gcc", "-std=c11", "-O2", "-shared", "-s", "-DTOOLBOX_SIFT", "-o", str(dll), str(HERE / "windows.c"), str(object_path))
-    manifest = package_manifest("oscp-sift", SIFT_COMMANDS, dll.name, "windows", "Run embedded Sift")
+    manifest = package_manifest("oscp-sift", SIFT_COMMANDS, dll.name, "windows", "OSCP target tool")
     return [create_archive(out, "oscp-sift", manifest, dll)]
 
 
