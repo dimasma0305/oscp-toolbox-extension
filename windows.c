@@ -224,12 +224,12 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
     return emit(cb, output);
 }
 
-static int status_one(size_t index, sliver_output cb) {
+static void status_one(size_t index, char *message, size_t cap) {
     wchar_t dir[MAX_PATH * 4], log_path[MAX_PATH * 4], state_path[MAX_PATH * 4];
     if (!stage_dir(dir, sizeof(dir)/sizeof(dir[0])) ||
         swprintf(log_path, sizeof(log_path)/sizeof(log_path[0]), L"%ls\\%hs.log", dir, tools[index].name) < 0 ||
         swprintf(state_path, sizeof(state_path)/sizeof(state_path[0]), L"%ls\\%hs.state", dir, tools[index].name) < 0)
-        return emit(cb, "ERROR: status path unavailable\n");
+        { snprintf(message, cap, "ERROR: status path unavailable\n"); return; }
     WIN32_FILE_ATTRIBUTE_DATA attrs;
     int has_log = GetFileAttributesExW(log_path, GetFileExInfoStandard, &attrs) != 0;
     unsigned long long bytes = has_log ? ((unsigned long long)attrs.nFileSizeHigh << 32) | attrs.nFileSizeLow : 0;
@@ -258,10 +258,8 @@ static int status_one(size_t index, sliver_output cb) {
     char path[4096] = {0};
     if (!WideCharToMultiByte(CP_UTF8, 0, log_path, -1, path, sizeof(path), NULL, NULL))
         strcpy(path, "<path unavailable>");
-    char message[4600];
-    snprintf(message, sizeof(message), "%s %-11s pid=%lu bytes=%llu log=%s\n",
+    snprintf(message, cap, "%s %-11s pid=%lu bytes=%llu log=%s\n",
              tools[index].name, status, pid, bytes, path);
-    return emit(cb, message);
 }
 
 static int status_tool(char *args, uint32_t size, sliver_output cb) {
@@ -271,11 +269,22 @@ static int status_tool(char *args, uint32_t size, sliver_output cb) {
         size_t len = strlen(name);
         while (len && (name[len-1] == ' ' || name[len-1] == '\r' || name[len-1] == '\n')) name[--len] = 0;
         for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++)
-            if (strcmp(name, tools[i].name) == 0) return status_one(i, cb);
+            if (strcmp(name, tools[i].name) == 0) {
+                char message[4600]; status_one(i, message, sizeof(message));
+                return emit(cb, message);
+            }
         return emit(cb, "ERROR: unknown tool name\n");
     }
-    for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++) status_one(i, cb);
-    return 0;
+    char listing[16384] = {0};
+    size_t used = 0;
+    for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++) {
+        char line[4600]; status_one(i, line, sizeof(line));
+        size_t length = strlen(line);
+        if (used + length >= sizeof(listing)) break;
+        memcpy(listing + used, line, length);
+        used += length;
+    }
+    return emit(cb, listing);
 }
 
 static int output_tool(char *args, uint32_t size, sliver_output cb) {

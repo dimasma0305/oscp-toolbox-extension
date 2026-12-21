@@ -145,12 +145,12 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
     return emit(cb, message);
 }
 
-static int status_one(size_t index, sliver_output cb) {
+static void status_one(size_t index, char *message, size_t cap) {
     char log_name[100], state_name[100], log_path[256], state_path[256];
     snprintf(log_name, sizeof(log_name), "%s.log", tools[index].name);
     snprintf(state_name, sizeof(state_name), "%s.state", tools[index].name);
     if (!join(log_path, sizeof(log_path), log_name) || !join(state_path, sizeof(state_path), state_name))
-        return emit(cb, "ERROR: status path too long\n");
+        { snprintf(message, cap, "ERROR: status path too long\n"); return; }
     struct stat attrs;
     int has_log = stat(log_path, &attrs) == 0;
     unsigned long long bytes = has_log ? (unsigned long long)attrs.st_size : 0;
@@ -168,10 +168,8 @@ static int status_one(size_t index, sliver_output cb) {
             else status = "FINISHED";
         } else status = "UNKNOWN";
     }
-    char message[500];
-    snprintf(message, sizeof(message), "%s %-11s pid=%ld bytes=%llu log=%s\n",
+    snprintf(message, cap, "%s %-11s pid=%ld bytes=%llu log=%s\n",
              tools[index].name, status, pid, bytes, log_path);
-    return emit(cb, message);
 }
 
 static int status_tool(char *args, uint32_t size, sliver_output cb) {
@@ -181,11 +179,22 @@ static int status_tool(char *args, uint32_t size, sliver_output cb) {
         size_t len = strlen(name);
         while (len && (name[len-1] == ' ' || name[len-1] == '\r' || name[len-1] == '\n')) name[--len] = 0;
         for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++)
-            if (strcmp(name, tools[i].name) == 0) return status_one(i, cb);
+            if (strcmp(name, tools[i].name) == 0) {
+                char message[500]; status_one(i, message, sizeof(message));
+                return emit(cb, message);
+            }
         return emit(cb, "ERROR: unknown tool name\n");
     }
-    for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++) status_one(i, cb);
-    return 0;
+    char listing[4096] = {0};
+    size_t used = 0;
+    for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++) {
+        char line[500]; status_one(i, line, sizeof(line));
+        size_t length = strlen(line);
+        if (used + length >= sizeof(listing)) break;
+        memcpy(listing + used, line, length);
+        used += length;
+    }
+    return emit(cb, listing);
 }
 
 static int output_tool(char *args, uint32_t size, sliver_output cb) {

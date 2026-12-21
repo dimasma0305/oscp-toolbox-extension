@@ -44,6 +44,8 @@ def main():
                         str(source), str(assembly)], check=True)
         library = ctypes.CDLL(str(binary))
         assert "NOT_STARTED" in invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")
+        listing = invoke(library, "OsCpLinuxStatus")
+        assert all(name in listing for name in ("oscp-linpeas", "oscp-lse", "oscp-pspy", "oscp-ligolo-agent"))
         assert "STARTED oscp-linpeas" in invoke(library, "OsCpLinPEAS")
         assert "RUNNING" in invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")
         time.sleep(2.5)
