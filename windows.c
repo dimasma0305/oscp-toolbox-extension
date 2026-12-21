@@ -242,14 +242,16 @@ static void status_one(size_t index, char *message, size_t cap) {
         BOOL ok = ReadFile(state, record, sizeof(record)-1, &read, NULL);
         CloseHandle(state);
         if (ok && sscanf(record, "%lu %llu", &pid, &stamp) == 2) {
-            HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+            HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, (DWORD)pid);
             if (process) {
                 FILETIME created, exited, kernel, user;
                 unsigned long long actual = 0;
                 if (GetProcessTimes(process, &created, &exited, &kernel, &user))
                     actual = ((unsigned long long)created.dwHighDateTime << 32) | created.dwLowDateTime;
-                if (actual == stamp)
-                    status = WaitForSingleObject(process, 0) == WAIT_TIMEOUT ? "RUNNING" : "FINISHED";
+                if (actual == stamp) {
+                    DWORD wait = WaitForSingleObject(process, 0);
+                    status = wait == WAIT_TIMEOUT ? "RUNNING" : wait == WAIT_OBJECT_0 ? "FINISHED" : "UNKNOWN";
+                }
                 else status = "FINISHED";
                 CloseHandle(process);
             } else status = GetLastError() == ERROR_ACCESS_DENIED ? "UNKNOWN" : "FINISHED";

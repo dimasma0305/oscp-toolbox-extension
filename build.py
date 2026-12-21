@@ -59,7 +59,7 @@ def call(*argv):
 def package_manifest(name, commands, filename, os_name, description):
     return {
         "name": name,
-        "version": "1.0.3",
+        "version": "1.0.4",
         "extension_author": "OSCP workspace",
         "original_author": "Third-party tool authors; see THIRD_PARTY.md",
         "repo_url": REPO_URL,
