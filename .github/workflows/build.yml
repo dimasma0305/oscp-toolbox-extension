@@ -1,0 +1,47 @@
+name: Build extension adapters
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64 binutils
+      - name: Create dummy tool files for build validation
+        run: |
+          python3 - <<'PY'
+          import build
+          from pathlib import Path
+          root = Path('/tmp/oscp-tool-stubs')
+          for name in build.WINDOWS_FILES:
+              path = root / name
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_bytes(b'MZ dummy build input\n')
+          for name in ['linpeas.sh', 'lse.sh', 'pspy64']:
+              path = root / 'linux-oscp-kit' / name
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_bytes(b'#!/bin/sh\necho build-check\n')
+          path = root / 'ligolo-ng-0.9.2-linux' / 'agent'
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_bytes(b'#!/bin/sh\necho build-check\n')
+          (root / 'sift.exe').write_bytes(b'MZ dummy build input\n')
+          PY
+      - name: Compile and validate manifests
+        run: |
+          python3 build.py --tools /tmp/oscp-tool-stubs --out /tmp/oscp-build
+          python3 - <<'PY'
+          import json, tarfile
+          from pathlib import Path
+          expected = {'oscp-godpotato', 'oscp-snaffler', 'oscp-linpeas', 'oscp-sift'}
+          for base in expected:
+              with tarfile.open(Path('/tmp/oscp-build') / f'{base}.tar.gz', 'r:gz') as archive:
+                  manifest = json.load(archive.extractfile('extension.json'))
+                  assert manifest['commands']
+                  assert all(c['files'][0]['path'] in archive.getnames() for c in manifest['commands'])
+          PY
