@@ -29,20 +29,35 @@ quoted string after `--` when they begin with a dash:
 
 ```text
 oscp-printspoofer -- '-c "cmd /c whoami"'
+oscp-tool-output
 oscp-tool-status
-oscp-tool-status oscp-printspoofer
-oscp-tool-output oscp-printspoofer
 oscp-linpeas
-oscp-linux-status
-oscp-linux-output oscp-linpeas
+oscp-linux-output
 ```
 
-The command returns a process ID and writes output to the target's temporary
-directory. The status command reports `RUNNING`, `FINISHED`, `UNTRACKED`, or
-`NOT_STARTED`, plus the log path and size. `FINISHED` means the process exited;
-it does not establish that the tool succeeded. Runs launched before status
-tracking show `UNTRACKED`. The output reader returns the latest 256 KiB. This
-avoids waiting inside Sliver for long-running enumeration tools. Windows files are staged at
+Each launched tool writes its output to a log in the target's temporary
+directory. After launching, the extension waits up to 10 seconds: if the tool
+finishes in that window (printspoofer, godpotato and other quick tools) its
+output is printed inline right away. If it is still running (winPEAS, Snaffler
+and other long enumeration tools) the command returns a short "still running"
+notice instead of blocking Sliver, and you collect the result later with the
+matching output command.
+
+The output command (`oscp-tool-output`, `oscp-linux-output`, `oscp-sift-output`)
+prints a tool's captured log, newest 256 KiB, under a header showing its status
+and size. With no argument it defaults to the most recently launched tool, so
+`oscp-tool-output` on its own usually shows what you want; pass a tool name to
+pick a specific one.
+
+The status command (`oscp-tool-status`, `oscp-linux-status`, `oscp-sift-status`)
+prints an aligned table reporting `RUNNING`, `FINISHED`, `UNTRACKED`, or
+`NOT_STARTED` per tool. `FINISHED` means the process exited; it does not
+establish that the tool succeeded. Runs launched before status tracking show
+`UNTRACKED`.
+
+Note: `oscp-printspoofer` runs headless, so its `-i`/`--interactive` flag is
+rejected with guidance (use `-c "<command>"` capture, or an `oscp-ncat`
+callback for a live SYSTEM shell). Windows files are staged at
 `%TEMP%\oscp-win-tools-1.0.1`; Linux files at `/tmp/oscp-linux-tools-1.0.1`.
 Sift is staged separately at `%TEMP%\oscp-sift-1.0.1`.
 
