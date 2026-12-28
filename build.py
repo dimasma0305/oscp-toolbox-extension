@@ -50,7 +50,7 @@ LINUX_COMMANDS = [
     ("oscp-linux-status", "OsCpLinuxStatus"),
 ]
 SIFT_COMMANDS = [("oscp-sift", "OsCpSift"), ("oscp-sift-output", "OsCpSiftOutput"), ("oscp-sift-status", "OsCpSiftStatus")]
-CORE_VERSION = "1.2.2"
+CORE_VERSION = "1.2.3"
 UPLOAD_VERSION = "1.1.0"
 UPLOAD_WINDOWS_EXTRA = {
     "sift.exe": "sift.exe",
@@ -84,9 +84,11 @@ def package_manifest(name, commands, filename, os_name, description):
 
 def create_archive(out, base, manifest, binary):
     for command in manifest["commands"]:
+        if command["command_name"] in ("oscp-winpeas", "oscp-winpeas-bat"):
+            command["help"] = "Run and print output; use --timeout 900"
         if command["command_name"].endswith("-output"):
             command["help"] = "Read selected/latest tool log with paging options"
-            command["long_help"] = "Default: latest output. Optional: all, tail 40, head 40, wait 10, reset, path, list, or TOOL. No client patch needed."
+            command["long_help"] = "Latest log. Options: all, tail N, head N, wait S, reset, path, list, TOOL."
         elif command["command_name"].endswith("-status"):
             command["help"] = "List recorded tool runs; --all includes unused tools"
     manifest_path = out / f"{base}.json"

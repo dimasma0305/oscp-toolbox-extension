@@ -51,6 +51,10 @@ def main():
             p = tools / "linux-oscp-kit" / filename; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b"#!/bin/sh\necho fixture\n")
         p = tools / "ligolo-ng-0.9.2-linux" / "agent"; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b"Fixture only.\n")
         build.windows_core(tools, out); build.linux_core(tools, out); build.tools_ui(tools, out)
+        child = out / "completion-fixture.c"
+        child.write_text('#include <stdio.h>\n#include <windows.h>\nint main(int argc,char **argv){puts("fixture-start");fflush(stdout);Sleep(300);fprintf(stderr,"fixture-stderr\\n");fflush(stderr);if(argc>1 && argv[1][0]==\'s\') Sleep(1500);puts("fixture-complete");return argc>1 && argv[1][0]==\'f\' ? 7 : 0;}\n')
+        subprocess.run(["x86_64-w64-mingw32-gcc", "-o", str(out / "completion-fixture.exe"), str(child)], check=True)
+        subprocess.run(["x86_64-w64-mingw32-gcc", "-std=c11", "-O2", "-shared", "-s", "-DOSCP_WINPEAS_WAIT_MS=50", "-o", str(out / "timeout-toolbox.dll"), str(ROOT / "windows.c"), str(out / "windows.res.o")], check=True)
         versions = subprocess.check_output(["readelf", "--version-info", str(out / "linux-toolbox.so")], text=True)
         required = {tuple(map(int, v.split('.'))) for v in re.findall(r"GLIBC_([0-9.]+)", versions)}
         assert max(required) <= (2, 17), required

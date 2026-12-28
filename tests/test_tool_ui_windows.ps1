@@ -108,6 +108,24 @@ try {
     [IO.File]::WriteAllText((Join-Path $siftStage 'oscp-sift.log'), 'SIFT OUTPUT IN ITS OWN STAGE', (New-Object Text.UTF8Encoding($false)))
     Assert-UI ((Read-UI 'use sift').Contains('SIFT OUTPUT IN ITS OWN STAGE')) 'Sift separate staging log is missing from the main UI.'
     Write-Output 'PASS: Unicode page boundaries, binary NUL handling, log truncation, full output over 256 KiB, validated options/help.'
+    # Exercise the real launch/wait/read flow with a harmless local executable.
+    $childFixture = Join-Path (Split-Path -Parent $dll) 'completion-fixture.exe'
+    Copy-Item -LiteralPath $childFixture -Destination (Join-Path $stage 'winPEASany.exe')
+    [IO.File]::WriteAllText((Join-Path $stage '.complete'), '')
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $result = Read-UI '' 'OsCpWinPEAS'
+    Assert-UI ($timer.ElapsedMilliseconds -ge 250) 'WinPEAS returned before its child completed.'
+    Assert-UI ($result.Contains('fixture-complete') -and $result.Contains('exited with code 0')) 'Completed output/status missing.'
+    $result = Read-UI 'fail' 'OsCpWinPEAS'
+    Assert-UI ($result.Contains('fixture-complete') -and $result.Contains('exited with code 7')) 'Nonzero exit status lost.'
+    $timeoutDll = Join-Path (Split-Path -Parent $dll) 'timeout-toolbox.dll'
+    $result = [ToolUIFixture]::Invoke($timeoutDll, 'OsCpWinPEAS', 'slow')
+    Assert-UI ($result.Contains('Wait limit reached') -and $result.Contains('Partial output')) 'Timeout did not return partial output clearly.'
+    Start-Sleep -Seconds 2
+    $result = Read-UI 'winpeas all' 'OsCpToolOutput'
+    Assert-UI ($result.Contains('fixture-complete')) 'Timed-out scan log was lost.'
+    Write-Output 'PASS: direct WinPEAS output waits for child completion, reports exit code, and preserves logs after wait expiry.'
+
 } finally {
     [ToolUIFixture]::Release()
     $env:TEMP = $priorTemp; $env:TMP = $priorTmp

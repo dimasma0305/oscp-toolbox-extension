@@ -66,6 +66,8 @@ jobs:
           path: |
             /tmp/oscp-tool-ui-fixtures/windows-toolbox.dll
             /tmp/oscp-tool-ui-fixtures/oscp-tool.json
+            /tmp/oscp-tool-ui-fixtures/completion-fixture.exe
+            /tmp/oscp-tool-ui-fixtures/timeout-toolbox.dll
 
   windows-upload:
     needs: build

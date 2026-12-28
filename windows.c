@@ -286,6 +286,11 @@ __declspec(dllexport) int __stdcall OsCpUpload(char *args, uint32_t size, sliver
 
 #ifndef TOOLBOX_UPLOAD
 static void ui_started(size_t index);
+static int completed_tool(size_t index, const char *result, sliver_output cb);
+#ifndef OSCP_WINPEAS_WAIT_MS
+#define OSCP_WINPEAS_WAIT_MS 600000
+#endif
+
 static int tool_stage_dir(size_t index, wchar_t *dir, size_t cap) {
 #ifndef TOOLBOX_SIFT
     if (!strcmp(tools[index].name, "oscp-sift")) {
@@ -376,6 +381,21 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
             }
         }
     }
+    if (!strcmp(tools[index].name, "oscp-winpeas") || !strcmp(tools[index].name, "oscp-winpeas-bat")) {
+        ui_started(index);
+        CloseHandle(process.hThread);
+        DWORD wait = WaitForSingleObject(process.hProcess, OSCP_WINPEAS_WAIT_MS);
+        char result[256];
+        DWORD exit_code = 0;
+        if (wait == WAIT_OBJECT_0 && GetExitCodeProcess(process.hProcess, &exit_code))
+            snprintf(result, sizeof(result), "Process exited with code %lu", (unsigned long)exit_code);
+        else if (wait == WAIT_TIMEOUT)
+            snprintf(result, sizeof(result), "Wait limit reached; scan still running. Partial output below; full log retained.");
+        else
+            snprintf(result, sizeof(result), "Cannot confirm process completion (Windows error %lu). Log retained.", (unsigned long)GetLastError());
+        CloseHandle(process.hProcess);
+        return completed_tool(index, result, cb);
+    }
     char output[800];
     snprintf(output, sizeof(output), "STARTED %s pid=%lu\nRead output: oscp-tool-output\nSelect runs: oscp-tool\n",
              tools[index].name, (unsigned long)process.dwProcessId);
@@ -444,6 +464,10 @@ static void ui_pause(void) { Sleep(200); }
 #define UI_SEEK _fseeki64
 #define UI_TELL _ftelli64
 #include "tool-ui.h"
+static int completed_tool(size_t index, const char *result, sliver_output cb) {
+    return ui_output((int)index, 4, 0, 1, 0, result, cb);
+}
+
 static int status_tool(char *args, uint32_t size, sliver_output cb) { return ui_dispatch(args, size, cb, 2); }
 static int output_tool(char *args, uint32_t size, sliver_output cb) { return ui_dispatch(args, size, cb, 1); }
 __declspec(dllexport) int __stdcall OsCpTools(char *args, uint32_t size, sliver_output cb) { return ui_dispatch(args, size, cb, 0); }

@@ -145,7 +145,7 @@ static char *ui_lines(char *text, int mode, unsigned lines) {
     return text;
 }
 
-static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wait, sliver_output cb) {
+static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wait, const char *result, sliver_output cb) {
     if (index < 0) return ui_list(0, cb);
     struct ui_info info; ui_info((size_t)index, &info);
     struct ui_cursor *cursor = &ui_cursors[index];
@@ -192,13 +192,18 @@ static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wa
         cursor->prefix_len = sample < sizeof(cursor->prefix) ? sample : sizeof(cursor->prefix);
         memcpy(cursor->prefix, probe, cursor->prefix_len);
     }
-    char size[32], header[1024]; ui_size(size, sizeof(size), info.bytes);
+    char size[32], header[5600]; ui_size(size, sizeof(size), info.bytes);
     int more = start + consumed < info.bytes;
     snprintf(header, sizeof(header), "%s | %s | pid=%lu | %s\n%sbytes %llu-%llu of %llu%s\n\n",
         ui_name(index), info.status, info.pid, size, mode && mode != 4 ? "Preview: " : "Read: ", start, start + consumed, info.bytes,
         more ? " | more available" : "");
-    const char *notice = !*body ? "[No new output. Caught up. Replay: oscp-tool-output all. Wait: oscp-tool-output wait 10.]\n" : "";
-    const char *hint = more ? "\n[More output: run oscp-tool-output again. Replay: oscp-tool-output all.]\n" : "";
+    if (result) {
+        snprintf(header, sizeof(header), "%s | %s\nLog: %s\n%s\n\n",
+            ui_name(index), result, info.path,
+            more ? "Output capped at 4 MiB; complete output is in the log." : "");
+    }
+    const char *notice = !*body && result ? "[No output was produced.]\n" : !*body ? "[No new output. Caught up. Replay: oscp-tool-output all. Wait: oscp-tool-output wait 10.]\n" : "";
+    const char *hint = more && !result ? "\n[More output: run oscp-tool-output again. Replay: oscp-tool-output all.]\n" : "";
     size_t length = strlen(header) + strlen(body) + strlen(notice) + strlen(hint);
     char *message = malloc(length + 1);
     if (!message) { free(decoded); return emit(cb, "ERROR: out of memory formatting output\n"); }
@@ -287,5 +292,5 @@ static int ui_dispatch(char *args, uint32_t size, sliver_output cb, int legacy) 
         return emit(cb, message);
     }
     if (action == 4 && !mode) mode = 4; /* Selecting a run displays it in one read, up to 4 MiB. */
-    return ui_output(index, mode, lines, reset, wait, cb);
+    return ui_output(index, mode, lines, reset, wait, NULL, cb);
 }

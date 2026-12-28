@@ -10,28 +10,31 @@ corresponding tool files. Tool commands stage and launch their tool;
 ## Quick start
 
 Install `oscp-tool` once from the OSCP Armory. Select your Sliver session normally.
-Then the usual workflow is just:
+Run WinPEAS and receive its output automatically when it finishes:
 
 ```text
-oscp-winpeas
-oscp-tool-output
+oscp-winpeas --timeout 900
 ```
 
-The reader follows the latest run automatically. Run it again for the next unread
-page; it says when you are caught up. Linux works the same way with `oscp-linpeas`.
-Existing logs remain readable without rerunning tools.
+The command waits up to ten minutes and returns decoded stdout/stderr plus the
+process exit code. `--timeout 900` allows time for transfer, staging and execution;
+Sliver's default 60-second RPC timeout can expire before a scan finishes. This is
+completion output, not live streaming. No separate output command is needed for
+a normal completed run. `oscp-winpeas-bat` behaves the same way.
 
-Optional:
+The complete log stays on the target. A scan still running after ten minutes
+returns partial output with an explicit notice; it is not terminated. Console
+output is capped at 4 MiB, with the full log path shown. A client timeout does not
+cancel the child process. Recovery commands remain available for old/running logs:
 
 ```text
-oscp-tool-output all       # replay
-oscp-tool-output tail 40   # last 40 lines
-oscp-tool-status            # recorded runs only
+oscp-tool-output winpeas all
+oscp-tool-status
 ```
 
-`--help` lists the options. A name is optional (`oscp-tool-output winpeas`);
-explicit selection stays selected. Logs stay on the target; `path` prints their
-location and a Loot command. FINISHED means the process exited, not that it succeeded.
+Other tool commands retain their existing background behavior. Use
+`oscp-tool-output` to read their logs; a name is optional and defaults to the latest
+run. Linux tools and `oscp-upload` retain their existing behavior.
 
 **Install — Sliver console:**
 
