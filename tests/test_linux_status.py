@@ -36,26 +36,26 @@ def main():
         (stage / ".complete").touch()
         (stage / "linpeas.sh").write_text("#!/bin/sh\nsleep 2\necho status-test-done\n")
         source = work / "linux.c"
-        source.write_text((ROOT / "linux.c").read_text().replace(
-            "/tmp/oscp-linux-tools-1.0.1", str(stage)))
+        source.write_bytes((ROOT / "linux.c").read_bytes().replace(
+            b"/tmp/oscp-linux-tools-1.0.1", str(stage).encode()))
         assembly = work / "kit.S"
         assembly.write_text(".section .rodata\n.globl toolkit_start\ntoolkit_start:\n.byte 0\n.globl toolkit_end\ntoolkit_end:\n.section .note.GNU-stack,\"\",@progbits\n")
         binary = work / "linux-test.so"
-        subprocess.run(["gcc", "-std=c11", "-fPIC", "-shared", "-o", str(binary),
+        subprocess.run(["gcc", "-std=c11", "-fPIC", "-shared", "-I", str(ROOT), "-o", str(binary),
                         str(source), str(assembly)], check=True)
         library = ctypes.CDLL(str(binary))
         assert "NOT_STARTED" in invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")
-        listing = invoke(library, "OsCpLinuxStatus")
-        assert all(name in listing for name in ("oscp-linpeas", "oscp-lse", "oscp-pspy", "oscp-ligolo-agent"))
+        listing = invoke(library, "OsCpLinuxStatus", b"--all")
+        assert all(name in listing for name in ("linpeas", "lse", "pspy", "ligolo-agent"))
         assert "STARTED oscp-linpeas" in invoke(library, "OsCpLinPEAS")
         assert "RUNNING" in invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")
         time.sleep(2.5)
         result = invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")
-        assert "FINISHED" in result and "bytes=" in result and "log=" in result, result
+        assert "FINISHED" in result and "bytes=" in result and "Log:" in result, result
         assert "status-test-done" in invoke(library, "OsCpLinuxOutput", b"oscp-linpeas")
         (stage / "oscp-linpeas.log").write_bytes(b"x" * 300000 + b"status-test-tail\n")
-        large = invoke(library, "OsCpLinuxOutput", b"oscp-linpeas")
-        assert large.startswith("[showing last 256 KiB]\n") and "status-test-tail" in large
+        large = invoke(library, "OsCpLinuxOutput", b"oscp-linpeas --all")
+        assert "Preview:" in large and "status-test-tail" in large
         print("Linux status transitions: NOT_STARTED -> RUNNING -> FINISHED; output readable")
 
 

@@ -1,0 +1,118 @@
+param([Parameter(Mandatory = $true)][string]$DllPath)
+$ErrorActionPreference = 'Stop'
+$dll = (Resolve-Path -LiteralPath $DllPath).Path
+if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $dll) 'oscp-tool.json'))) {
+    throw 'Use the harmless fixture DLL from test_tool_ui.py --keep-build.'
+}
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class ToolUIFixture {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr LoadLibraryW(string path);
+    [DllImport("kernel32.dll", CharSet=CharSet.Ansi, SetLastError=true)] static extern IntPtr GetProcAddress(IntPtr module, string name);
+    [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Callback(IntPtr data, int size);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Entry(IntPtr data, uint size, Callback callback);
+    static Dictionary<string, IntPtr> modules = new Dictionary<string, IntPtr>();
+    public static string Invoke(string path, string symbol, string argument) {
+        IntPtr module;
+        if (!modules.TryGetValue(path, out module)) {
+            module = LoadLibraryW(path);
+            if (module == IntPtr.Zero) throw new Exception("LoadLibrary failed: " + Marshal.GetLastWin32Error());
+            modules.Add(path, module);
+        }
+        IntPtr address = GetProcAddress(module, symbol);
+        if (address == IntPtr.Zero) throw new Exception("Missing export: " + symbol);
+        Entry entry = (Entry)Marshal.GetDelegateForFunctionPointer(address, typeof(Entry));
+        int calls = 0; string output = "", error = "";
+        Callback callback = delegate(IntPtr buffer, int size) {
+            calls++;
+            byte[] bytes = new byte[size]; Marshal.Copy(buffer, bytes, 0, size);
+            if (Array.IndexOf(bytes, (byte)0) >= 0 || Marshal.ReadByte(buffer, size) != 0)
+                error = "Callback is not a complete NUL-terminated text buffer";
+            try { output = new UTF8Encoding(false, true).GetString(bytes); }
+            catch (Exception ex) { error = ex.Message; }
+            return 0;
+        };
+        byte[] input = Encoding.UTF8.GetBytes(argument);
+        IntPtr data = input.Length == 0 ? IntPtr.Zero : Marshal.AllocHGlobal(input.Length);
+        try {
+            if (input.Length > 0) Marshal.Copy(input, 0, data, input.Length);
+            entry(data, (uint)input.Length, callback); GC.KeepAlive(callback);
+        } finally { if (data != IntPtr.Zero) Marshal.FreeHGlobal(data); }
+        if (calls != 1 || error.Length > 0) throw new Exception("Output callback failure: " + calls + ": " + error);
+        return output;
+    }
+    public static void Release() { foreach (IntPtr module in modules.Values) FreeLibrary(module); modules.Clear(); }
+}
+'@
+function Assert-UI([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+function Read-UI([string]$Options = '', [string]$Symbol = 'OsCpTools') {
+    return [ToolUIFixture]::Invoke($dll, $Symbol, $Options)
+}
+$priorTemp = $env:TEMP; $priorTmp = $env:TMP
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
+$work = [IO.Path]::GetFullPath((Join-Path $tempRoot ("oscp-ui-O'Brien-" + [guid]::NewGuid().ToString('N'))))
+New-Item -ItemType Directory -Path $work | Out-Null
+try {
+    $env:TEMP = $work; $env:TMP = $work
+    $stage = Join-Path $work 'oscp-win-tools-1.0.1'
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    Assert-UI ((Read-UI).Contains('No recorded runs')) 'Empty state is unclear.'
+    Assert-UI ((Read-UI 'list --all').Contains('godpotato')) 'Full catalog missing.'
+    $primary = Join-Path $stage 'oscp-winpeas.log'
+    $body = "╔ Finding`nfirst line`nsecond line`nlast line`n"
+    [byte[]]$raw = [Text.Encoding]::Unicode.GetPreamble() + [Text.Encoding]::Unicode.GetBytes($body)
+    [IO.File]::WriteAllBytes($primary, $raw)
+    $sharing = [IO.File]::Open($primary, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
+    try { $result = Read-UI '' 'OsCpToolOutput' } finally { $sharing.Dispose() }
+    Assert-UI ($result.Contains($body)) 'Header-only regression: UTF-16 body missing.'
+    Assert-UI ($result.Contains('winpeas | UNTRACKED')) 'Default latest run was not selected.'
+    Assert-UI ((Read-UI 'output').Contains('No new output')) 'Caught-up state is unclear.'
+    Assert-UI ((Read-UI 'output --all').Contains($body)) 'Replay lost body.'
+    Assert-UI ((Read-UI 'winpeas').Contains($body)) 'Short direct selection failed.'
+    Assert-UI ((Read-UI '--tail 1').Contains('last line')) 'Output option shorthand failed.'
+    Assert-UI (-not (Read-UI 'list').Contains('godpotato')) 'Unused tools were not hidden.'
+    Assert-UI ((Read-UI 'use 10 --head 2').Contains('first line')) 'Number selection failed.'
+    Assert-UI (-not (Read-UI 'output --head 2').Contains('last line')) 'Head did not limit lines.'
+    $tail = Read-UI 'output --tail 2'
+    Assert-UI ($tail.Contains("second line`nlast line`n") -and -not $tail.Contains('first line')) 'Tail did not select last lines.'
+    Assert-UI ((Read-UI 'winpeas --reset' 'OsCpToolOutput').Contains($body)) 'Legacy command/short name/reset failed.'
+    Assert-UI ((Read-UI 'path').Contains($primary)) 'Log path missing.'
+    Write-Output 'PASS: native Windows reader, shared growing log access, single callback, UTF-16 text, short names/IDs, head/tail/replay.'
+
+    [IO.File]::WriteAllBytes($primary, [Text.Encoding]::UTF8.GetBytes(('A' * 65535) + "€DONE`n"))
+    $first = Read-UI 'output --reset'; $second = Read-UI 'output'
+    Assert-UI (-not $first.Contains('€') -and $second.Contains('€DONE') -and -not ($first + $second).Contains('�')) 'Split UTF-8 character was lost.'
+    [byte[]]$raw = [Text.Encoding]::Unicode.GetPreamble() + [Text.Encoding]::Unicode.GetBytes(('A' * 32766) + "😀DONE`n")
+    [IO.File]::WriteAllBytes($primary, $raw)
+    $first = Read-UI 'output --reset'; $second = Read-UI 'output'
+    Assert-UI (-not $first.Contains('😀') -and $second.Contains('😀DONE') -and -not ($first + $second).Contains('�')) 'Split surrogate pair was lost.'
+    [IO.File]::WriteAllBytes($primary, [Text.Encoding]::UTF8.GetBytes("first`0second`n"))
+    Assert-UI ((Read-UI 'output --reset').Contains('first\0second')) 'Embedded NUL hid the body.'
+    [IO.File]::WriteAllText($primary, "new run`n", (New-Object Text.UTF8Encoding($false)))
+    Assert-UI ((Read-UI 'output').Contains("new run`n")) 'Truncation/replacement was not detected.'
+    Assert-UI ((Read-UI 'output --wait 0').Contains('No new output')) 'Empty output state missing.'
+    Assert-UI ((Read-UI 'output --wait 46').StartsWith('ERROR:')) 'Unbounded wait accepted.'
+    Assert-UI ((Read-UI 'use unknown').StartsWith('ERROR:')) 'Invalid selection accepted.'
+    [IO.File]::WriteAllText($primary, ('L' * 300000) + "COMPLETE_LOG_TAIL`n", (New-Object Text.UTF8Encoding($false)))
+    $result = Read-UI 'output --all'
+    Assert-UI ($result.Contains('COMPLETE_LOG_TAIL') -and $result.Length -gt 300000) 'Full output truncated at old 256 KiB limit.'
+    Assert-UI ((Read-UI 'use winpeas').Contains('COMPLETE_LOG_TAIL')) 'Selecting a run did not display the complete output.'
+    Assert-UI ((Read-UI 'output').Contains('No new output')) 'Selecting a run did not advance its reader.'
+    Assert-UI ((Read-UI 'help').Contains('--tail 40')) 'Detailed native help missing.'
+    $siftStage = Join-Path $work 'oscp-sift-1.0.1'
+    New-Item -ItemType Directory -Path $siftStage | Out-Null
+    [IO.File]::WriteAllText((Join-Path $siftStage 'oscp-sift.log'), 'SIFT OUTPUT IN ITS OWN STAGE', (New-Object Text.UTF8Encoding($false)))
+    Assert-UI ((Read-UI 'use sift').Contains('SIFT OUTPUT IN ITS OWN STAGE')) 'Sift separate staging log is missing from the main UI.'
+    Write-Output 'PASS: Unicode page boundaries, binary NUL handling, log truncation, full output over 256 KiB, validated options/help.'
+} finally {
+    [ToolUIFixture]::Release()
+    $env:TEMP = $priorTemp; $env:TMP = $priorTmp
+    if ($work.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and
+        [IO.Path]::GetFileName($work).StartsWith("oscp-ui-O'Brien-")) {
+        Remove-Item -LiteralPath $work -Recurse -Force
+    }
+}

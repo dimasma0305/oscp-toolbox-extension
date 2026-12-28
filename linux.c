@@ -6,14 +6,36 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <wordexp.h>
 
+/* Keep native tool adapters loadable on older glibc hosts when built on Kali. */
+#ifndef TOOLBOX_UPLOAD
+extern int __isoc99_sscanf(const char *, const char *, ...);
+extern int __isoc99_fscanf(FILE *, const char *, ...);
+extern long oscp_strtol(const char *, char **, int) __asm__("strtol");
+#define sscanf __isoc99_sscanf
+#define fscanf __isoc99_fscanf
+#define strtol oscp_strtol
+static int oscp_stat(const char *path, struct stat *attrs) {
+    return (int)syscall(SYS_newfstatat, AT_FDCWD, path, attrs, 0);
+}
+#define stat(path, attrs) oscp_stat(path, attrs)
+#endif
+
 typedef int (*sliver_output)(char *, int);
 extern const unsigned char toolkit_start[], toolkit_end[];
+#ifdef TOOLBOX_UPLOAD
+#include "upload-linux-files.h"
+#define UPLOAD_COUNT (sizeof(upload_files) / sizeof(upload_files[0]))
+static char upload_stage[128];
+static const char *stage_dir = upload_stage;
+#else
 static const char *stage_dir = "/tmp/oscp-linux-tools-1.0.1";
+#endif
 
 struct tool { const char *name; const char *file; int shell; int ligolo; };
 static const struct tool tools[] = {
@@ -33,14 +55,56 @@ static int join(char *out, size_t cap, const char *leaf) {
     return n > 0 && (size_t)n < cap;
 }
 
+#ifdef TOOLBOX_UPLOAD
+/* The uploader is amd64-only. Use the stable kernel stat ABI to avoid requiring
+ * the GLIBC_2.33 lstat wrapper when building on a recent Kali host. */
+static int upload_lstat(const char *path, struct stat *attrs) {
+    return (int)syscall(SYS_newfstatat, AT_FDCWD, path, attrs, AT_SYMLINK_NOFOLLOW);
+}
+
+static int upload_complete(void) {
+    for (size_t i = 0; i < UPLOAD_COUNT; i++) {
+        char path[256]; struct stat attrs;
+        if (!join(path, sizeof(path), upload_files[i].name) || upload_lstat(path, &attrs) < 0 ||
+            !S_ISREG(attrs.st_mode) || attrs.st_uid != geteuid() ||
+            (unsigned long long)attrs.st_size != upload_files[i].size) return 0;
+        if (strcmp(upload_files[i].name, "README.md") && !(attrs.st_mode & S_IXUSR)) return 0;
+    }
+    return 1;
+}
+#endif
+
 static int ensure_staged(sliver_output cb) {
+#ifdef TOOLBOX_UPLOAD
+    if (!*upload_stage) snprintf(upload_stage, sizeof(upload_stage),
+        "/tmp/oscp-upload-linux-%lu-1.1.0", (unsigned long)geteuid());
+    if (mkdir(stage_dir, 0700) < 0 && errno != EEXIST) return emit(cb, "ERROR: cannot create tool directory\n");
+    struct stat attrs;
+    if (upload_lstat(stage_dir, &attrs) < 0 || !S_ISDIR(attrs.st_mode) ||
+        attrs.st_uid != geteuid() || (attrs.st_mode & 0077))
+        return emit(cb, "ERROR: upload path must be a private directory owned by the session user\n");
+    for (size_t i = 0; i < UPLOAD_COUNT; i++) {
+        char path[256];
+        if (!join(path, sizeof(path), upload_files[i].name)) return emit(cb, "ERROR: upload path too long\n");
+        if (upload_lstat(path, &attrs) == 0 && (!S_ISREG(attrs.st_mode) || attrs.st_uid != geteuid() || attrs.st_nlink != 1))
+            return emit(cb, "ERROR: existing upload file is not a regular session-owned file\n");
+    }
+    if (upload_complete()) return 1;
+#else
     char sentinel[256];
     if (!join(sentinel, sizeof(sentinel), ".complete")) return emit(cb, "ERROR: stage path too long\n");
     if (access(sentinel, R_OK) == 0) return 1;
     if (mkdir(stage_dir, 0700) < 0 && errno != EEXIST) return emit(cb, "ERROR: cannot create tool directory\n");
+#endif
     char archive[256];
     if (!join(archive, sizeof(archive), "toolkit.tar.gz")) return emit(cb, "ERROR: archive path too long\n");
+#ifdef TOOLBOX_UPLOAD
+    if (upload_lstat(archive, &attrs) == 0 && (!S_ISREG(attrs.st_mode) || attrs.st_uid != geteuid() || attrs.st_nlink != 1))
+        return emit(cb, "ERROR: archive path is not a regular session-owned file\n");
+    int file = open(archive, O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0600);
+#else
     int file = open(archive, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+#endif
     if (file < 0) return emit(cb, "ERROR: cannot write embedded archive\n");
     const unsigned char *ptr = toolkit_start;
     size_t remaining = (size_t)(toolkit_end - toolkit_start);
@@ -53,7 +117,12 @@ static int ensure_staged(sliver_output cb) {
     pid_t pid = fork();
     if (pid < 0) return emit(cb, "ERROR: cannot start extraction\n");
     if (pid == 0) {
+#ifdef TOOLBOX_UPLOAD
+        unsetenv("TAR_OPTIONS");
+        execl("/bin/tar", "tar", "-xzf", archive, "--no-same-owner", "-C", stage_dir, (char *)NULL);
+#else
         execl("/bin/tar", "tar", "-xzf", archive, "-C", stage_dir, (char *)NULL);
+#endif
         _exit(127);
     }
     int status = 0;
@@ -64,12 +133,35 @@ static int ensure_staged(sliver_output cb) {
     char binary[256];
     if (join(binary, sizeof(binary), "pspy64")) chmod(binary, 0700);
     if (join(binary, sizeof(binary), "ligolo-agent")) chmod(binary, 0700);
+#ifdef TOOLBOX_UPLOAD
+    if (!upload_complete()) return emit(cb, "ERROR: toolkit inventory incomplete after extraction\n");
+    unlink(archive);
+    return 1;
+#else
     file = open(sentinel, O_CREAT | O_TRUNC | O_WRONLY, 0600);
     if (file < 0) return emit(cb, "ERROR: cannot mark extraction complete\n");
     close(file);
     return 1;
+#endif
 }
 
+#ifdef TOOLBOX_UPLOAD
+__attribute__((visibility("default"))) int OsCpUpload(char *args, uint32_t size, sliver_output cb) {
+    (void)args;
+    if (size) return emit(cb, "ERROR: oscp-upload takes no positional arguments\n");
+    if (!ensure_staged(cb)) return 0;
+    unsigned long long bytes = 0;
+    for (size_t i = 0; i < UPLOAD_COUNT; i++) bytes += upload_files[i].size;
+    char message[768];
+    snprintf(message, sizeof(message),
+        "READY linux/amd64 files=%u bytes=%llu\nPath: %s\nVerified expected file sizes. No tools or agents were started.\n",
+        (unsigned)UPLOAD_COUNT, bytes, stage_dir);
+    return emit(cb, message);
+}
+#endif
+
+#ifndef TOOLBOX_UPLOAD
+static void ui_started(size_t index);
 static int process_info(pid_t pid, unsigned long long *start, char *state) {
     char path[64], line[1024];
     snprintf(path, sizeof(path), "/proc/%ld/stat", (long)pid);
@@ -85,7 +177,7 @@ static int process_info(pid_t pid, unsigned long long *start, char *state) {
         char *value = strtok_r(field == 3 ? rest + 2 : NULL, " ", &save);
         if (!value) return 0;
         if (field == 3) *state = value[0];
-        if (field == 22) *start = strtoull(value, NULL, 10);
+        if (field == 22) { unsigned long long v = 0; for (char *p = value; *p >= '0' && *p <= '9'; p++) v = v * 10 + (*p - '0'); *start = v; }
     }
     return 1;
 }
@@ -140,8 +232,9 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
         if (record) { fprintf(record, "%ld %llu\n", (long)pid, start); fclose(record); }
     }
     char message[256];
-    snprintf(message, sizeof(message), "STARTED %s pid=%ld; read output with oscp-linux-output %s\n",
-             tools[index].name, (long)pid, tools[index].name);
+    snprintf(message, sizeof(message), "STARTED %s pid=%ld\nRead output: oscp-linux-output\nSelect runs: oscp-tool\n",
+             tools[index].name, (long)pid);
+    ui_started(index);
     return emit(cb, message);
 }
 
@@ -172,63 +265,29 @@ static void status_one(size_t index, char *message, size_t cap) {
              tools[index].name, status, pid, bytes, log_path);
 }
 
-static int status_tool(char *args, uint32_t size, sliver_output cb) {
-    if (size > 100) return emit(cb, "ERROR: tool name too long\n");
-    if (args && size) {
-        char name[101] = {0}; memcpy(name, args, size);
-        size_t len = strlen(name);
-        while (len && (name[len-1] == ' ' || name[len-1] == '\r' || name[len-1] == '\n')) name[--len] = 0;
-        for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++)
-            if (strcmp(name, tools[i].name) == 0) {
-                char message[500]; status_one(i, message, sizeof(message));
-                return emit(cb, message);
-            }
-        return emit(cb, "ERROR: unknown tool name\n");
-    }
-    char listing[4096] = {0};
-    size_t used = 0;
-    for (size_t i = 0; i < sizeof(tools)/sizeof(tools[0]); i++) {
-        char line[500]; status_one(i, line, sizeof(line));
-        size_t length = strlen(line);
-        if (used + length >= sizeof(listing)) break;
-        memcpy(listing + used, line, length);
-        used += length;
-    }
-    return emit(cb, listing);
+static FILE *ui_open_log(size_t index) {
+    char path[256], name[128];
+    snprintf(name, sizeof(name), "%s.log", tools[index].name);
+    if (!join(path, sizeof(path), name)) return NULL;
+    return fopen(path, "rb");
 }
 
-static int output_tool(char *args, uint32_t size, sliver_output cb) {
-    if (!args || !size || size > 100) return emit(cb, "ERROR: supply tool name\n");
-    char name[101] = {0}; memcpy(name, args, size);
-    size_t len = strlen(name);
-    while (len && (name[len - 1] == ' ' || name[len - 1] == '\r' || name[len - 1] == '\n')) name[--len] = 0;
-    size_t i;
-    for (i = 0; i < sizeof(tools)/sizeof(tools[0]); i++) if (strcmp(name, tools[i].name) == 0) break;
-    if (i == sizeof(tools)/sizeof(tools[0])) return emit(cb, "ERROR: unknown tool name\n");
-    char log_path[256], log_name[128];
-    snprintf(log_name, sizeof(log_name), "%s.log", name);
-    if (!join(log_path, sizeof(log_path), log_name)) return emit(cb, "ERROR: log path too long\n");
-    int file = open(log_path, O_RDONLY);
-    if (file < 0) return emit(cb, "ERROR: no output file yet\n");
-    off_t length = lseek(file, 0, SEEK_END);
-    if (length < 0) { close(file); return emit(cb, "ERROR: cannot read output size\n"); }
-    const char *notice = "[showing last 256 KiB]\n";
-    size_t prefix = 0;
-    if (length > 262144) {
-        if (lseek(file, -262144, SEEK_END) < 0) { close(file); return emit(cb, "ERROR: cannot seek output\n"); }
-        prefix = strlen(notice);
-    } else lseek(file, 0, SEEK_SET);
-    char *buffer = (char *)malloc(262144 + prefix);
-    if (!buffer) { close(file); return emit(cb, "ERROR: out of memory\n"); }
-    if (prefix) memcpy(buffer, notice, prefix);
-    ssize_t n = read(file, buffer + prefix, 262144);
-    close(file);
-    if (n > 0 && cb) cb(buffer, (int)(prefix + n));
-    if (n == 0) emit(cb, "[no output yet]\n");
-    if (n < 0) emit(cb, "ERROR: reading output failed\n");
-    free(buffer);
-    return 0;
+static unsigned long long ui_log_time(size_t index) {
+    char path[256], name[128]; struct stat attrs;
+    snprintf(name, sizeof(name), "%s.log", tools[index].name);
+    if (!join(path, sizeof(path), name) || stat(path, &attrs) < 0) return 0;
+    return (unsigned long long)attrs.st_mtim.tv_sec * 1000000000ULL + attrs.st_mtim.tv_nsec;
 }
+
+static void ui_pause(void) { usleep(200000); }
+#define UI_SEEK fseeko
+#define UI_TELL ftello
+#include "tool-ui.h"
+static int status_tool(char *args, uint32_t size, sliver_output cb) { return ui_dispatch(args, size, cb, 2); }
+static int output_tool(char *args, uint32_t size, sliver_output cb) { return ui_dispatch(args, size, cb, 1); }
+__attribute__((visibility("default"))) int OsCpTools(char *args, uint32_t size, sliver_output cb) { return ui_dispatch(args, size, cb, 0); }
+__attribute__((visibility("default"))) int OsCpToolOutput(char *a, uint32_t s, sliver_output c) { return output_tool(a,s,c); }
+__attribute__((visibility("default"))) int OsCpToolStatus(char *a, uint32_t s, sliver_output c) { return status_tool(a,s,c); }
 
 #define EXPORT_TOOL(symbol, index) __attribute__((visibility("default"))) int symbol(char *a, uint32_t s, sliver_output c) { return run_tool(index,a,s,c); }
 EXPORT_TOOL(OsCpLinPEAS, 0)
@@ -237,3 +296,5 @@ EXPORT_TOOL(OsCpPspy, 2)
 EXPORT_TOOL(OsCpLinuxLigolo, 3)
 __attribute__((visibility("default"))) int OsCpLinuxOutput(char *a, uint32_t s, sliver_output c) { return output_tool(a,s,c); }
 __attribute__((visibility("default"))) int OsCpLinuxStatus(char *a, uint32_t s, sliver_output c) { return status_tool(a,s,c); }
+
+#endif /* !TOOLBOX_UPLOAD */

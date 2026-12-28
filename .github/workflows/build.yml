@@ -19,11 +19,11 @@ jobs:
           import build
           from pathlib import Path
           root = Path('/tmp/oscp-tool-stubs')
-          for name in build.WINDOWS_FILES:
+          for name in [*build.WINDOWS_FILES, *build.UPLOAD_WINDOWS_EXTRA.values()]:
               path = root / name
               path.parent.mkdir(parents=True, exist_ok=True)
               path.write_bytes(b'MZ dummy build input\n')
-          for name in ['linpeas.sh', 'lse.sh', 'pspy64']:
+          for name in ['linpeas.sh', 'lse.sh', 'pspy64', 'README.md']:
               path = root / 'linux-oscp-kit' / name
               path.parent.mkdir(parents=True, exist_ok=True)
               path.write_bytes(b'#!/bin/sh\necho build-check\n')
@@ -38,7 +38,7 @@ jobs:
           python3 - <<'PY'
           import json, tarfile
           from pathlib import Path
-          expected = {'oscp-godpotato', 'oscp-snaffler', 'oscp-linpeas', 'oscp-sift'}
+          expected = {'oscp-godpotato', 'oscp-snaffler', 'oscp-linpeas', 'oscp-sift', 'oscp-upload', 'oscp-tool'}
           for base in expected:
               with tarfile.open(Path('/tmp/oscp-build') / f'{base}.tar.gz', 'r:gz') as archive:
                   manifest = json.load(archive.extractfile('extension.json'))
@@ -47,3 +47,39 @@ jobs:
           PY
       - name: Verify Linux status transitions
         run: python3 tests/test_linux_status.py
+      - name: Verify upload-only packaging and Linux staging
+        run: python3 tests/test_upload.py --keep-build /tmp/oscp-upload-fixtures
+      - name: Verify native tool UI and text decoding
+        run: python3 tests/test_tool_ui.py --keep-build /tmp/oscp-tool-ui-fixtures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upload-test-fixtures
+          path: |
+            /tmp/oscp-upload-fixtures/upload-windows.dll
+            /tmp/oscp-upload-fixtures/oscp-upload-inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tool-ui-test-fixtures
+          path: |
+            /tmp/oscp-tool-ui-fixtures/windows-toolbox.dll
+            /tmp/oscp-tool-ui-fixtures/oscp-tool.json
+
+  windows-upload:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: upload-test-fixtures
+          path: fixtures/upload
+      - uses: actions/download-artifact@v4
+        with:
+          name: tool-ui-test-fixtures
+          path: fixtures/ui
+      - name: Verify native Windows staging with harmless fixtures
+        shell: pwsh
+        run: ./tests/test_upload_windows.ps1 -DllPath ./fixtures/upload/upload-windows.dll
+      - name: Verify native Windows tool output and selection
+        shell: pwsh
+        run: ./tests/test_tool_ui_windows.ps1 -DllPath ./fixtures/ui/windows-toolbox.dll
