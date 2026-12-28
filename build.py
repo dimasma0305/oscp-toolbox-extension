@@ -50,7 +50,7 @@ LINUX_COMMANDS = [
     ("oscp-linux-status", "OsCpLinuxStatus"),
 ]
 SIFT_COMMANDS = [("oscp-sift", "OsCpSift"), ("oscp-sift-output", "OsCpSiftOutput"), ("oscp-sift-status", "OsCpSiftStatus")]
-CORE_VERSION = "1.2.1"
+CORE_VERSION = "1.2.2"
 UPLOAD_VERSION = "1.1.0"
 UPLOAD_WINDOWS_EXTRA = {
     "sift.exe": "sift.exe",
@@ -86,7 +86,7 @@ def create_archive(out, base, manifest, binary):
     for command in manifest["commands"]:
         if command["command_name"].endswith("-output"):
             command["help"] = "Read selected/latest tool log with paging options"
-            command["long_help"] = "TOOL accepts short names or IDs. Options: --all --head N --tail N --reset --wait S --path --list. See oscp-tool help."
+            command["long_help"] = "Default: latest output. Optional: all, tail 40, head 40, wait 10, reset, path, list, or TOOL. No client patch needed."
         elif command["command_name"].endswith("-status"):
             command["help"] = "List recorded tool runs; --all includes unused tools"
     manifest_path = out / f"{base}.json"
@@ -177,19 +177,12 @@ def tools_ui(tools, out):
     ]
     reader = manifest["commands"][1]
     reader["arguments"] = [{"name": "tool", "type": "string", "desc": "Optional tool; defaults to latest", "optional": True, "choices": choices}]
-    reader["flags"] = [
-        {"name": name, "type": kind, "desc": desc}
-        for name, kind, desc in [
-            ("all", "bool", "Replay complete log"),
-            ("tail", "int", "Last N lines"), ("head", "int", "First N lines"),
-            ("wait", "int", "Wait 0-45 seconds"),
-            ("reset", "bool", "Restart reading"),
-            ("path", "bool", "Log path and Loot command"),
-            ("list", "bool", "List recorded runs"),
-        ]
+    reader["arguments"] = [
+        {"name": "view", "type": "string", "desc": "Optional: all, tail, head, wait, path or tool name", "optional": True,
+         "choices": ["all", "tail", "head", "wait", "path", "list", "reset"] + choices},
+        {"name": "value", "type": "string", "desc": "Line count or seconds, when needed", "optional": True},
     ]
-    manifest["commands"][2]["arguments"] = []
-    manifest["commands"][2]["flags"] = [{"name": "all", "type": "bool", "desc": "Include unused tools"}]
+    manifest["commands"][2]["arguments"] = [{"name": "view", "type": "string", "desc": "Optional: all", "optional": True, "choices": ["all"]}]
     return [create_archive(out, "oscp-tool", manifest, binaries)]
 
 

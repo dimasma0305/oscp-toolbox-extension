@@ -24,13 +24,13 @@ Existing logs remain readable without rerunning tools.
 Optional:
 
 ```text
-oscp-tool-output --all       # replay
-oscp-tool-output --tail 40   # last 40 lines
+oscp-tool-output all       # replay
+oscp-tool-output tail 40   # last 40 lines
 oscp-tool-status            # recorded runs only
 ```
 
 `--help` lists the options. A name is optional (`oscp-tool-output winpeas`);
-explicit selection stays selected. Logs stay on the target; `--path` prints their
+explicit selection stays selected. Logs stay on the target; `path` prints their
 location and a Loot command. FINISHED means the process exited, not that it succeeded.
 
 **Install — Sliver console:**
@@ -40,12 +40,14 @@ armory refresh --ignore-cache
 armory install oscp-tool --armory oscp-armory
 ```
 
-Automatic loading immediately after install and real flag TAB completion require
-the small [client UI patch](client-patch/README.md). An extension cannot change the
-client's install/completion implementation. With a stock client, installed commands
-load after a client restart, or `extensions load <installed-directory>` once.
-The target extensions themselves work with stock Sliver. The patched client needs
-no target agent or server replacement when using `sliver-client`.
+This is a standard Armory extension; use your unmodified Sliver client.
+If your Sliver version installs without registering the commands immediately,
+reopen the client once. Installed extensions load at startup. No custom client,
+server build, or repeated manual load is needed.
+
+TAB suggestions use ordinary manifest argument choices. Reader actions are plain
+arguments (`all`, `tail 40`), so they do not require custom client flags or parsing.
+Completion display is controlled by the installed Sliver version.
 
 ## Upload the toolkit without running tools
 

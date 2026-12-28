@@ -62,6 +62,8 @@ def main():
         assert "use" in manifest["commands"][0]["arguments"][0]["choices"]
         assert "winpeas" in manifest["commands"][0]["arguments"][1]["choices"]
         assert all(len(c["files"]) == 2 for c in manifest["commands"])
+        assert all("flags" not in c for c in manifest["commands"])
+        assert "all" in manifest["commands"][1]["arguments"][0]["choices"]
         print("PASS: cross-platform UI manifest, completions, detailed help, signing-comment limits")
 
         stage = work / "stage"; stage.mkdir()
@@ -79,6 +81,9 @@ def main():
         assert body in result and "linpeas | UNTRACKED" in result, result[:500]
         assert "No new output" in invoke(library, "output")
         assert body in invoke(library, "output --all")
+        assert body in invoke(library, "all", "OsCpToolOutput")
+        assert "last line" in invoke(library, "tail 1", "OsCpToolOutput")
+        assert str(primary) in invoke(library, "path", "OsCpToolOutput")
         assert body in invoke(library, "linpeas")
         assert "last line" in invoke(library, "--tail 1")
         assert body in invoke(library, "--use linpeas")

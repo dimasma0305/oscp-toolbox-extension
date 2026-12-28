@@ -197,8 +197,8 @@ static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wa
     snprintf(header, sizeof(header), "%s | %s | pid=%lu | %s\n%sbytes %llu-%llu of %llu%s\n\n",
         ui_name(index), info.status, info.pid, size, mode && mode != 4 ? "Preview: " : "Read: ", start, start + consumed, info.bytes,
         more ? " | more available" : "");
-    const char *notice = !*body ? "[No new output. Caught up. Replay: oscp-tool-output --all. Wait: oscp-tool-output --wait 10.]\n" : "";
-    const char *hint = more ? "\n[More output: run oscp-tool-output again. Replay: oscp-tool-output --all.]\n" : "";
+    const char *notice = !*body ? "[No new output. Caught up. Replay: oscp-tool-output all. Wait: oscp-tool-output wait 10.]\n" : "";
+    const char *hint = more ? "\n[More output: run oscp-tool-output again. Replay: oscp-tool-output all.]\n" : "";
     size_t length = strlen(header) + strlen(body) + strlen(notice) + strlen(hint);
     char *message = malloc(length + 1);
     if (!message) { free(decoded); return emit(cb, "ERROR: out of memory formatting output\n"); }
@@ -243,6 +243,14 @@ static int ui_dispatch(char *args, uint32_t size, sliver_output cb, int legacy) 
     }
     while (at < n) {
         char *word = words[at++];
+        /* Plain positional actions work with stock Armory manifests. */
+        if (!strcmp(word, "all")) word = "--all";
+        else if (!strcmp(word, "tail")) word = "--tail";
+        else if (!strcmp(word, "head")) word = "--head";
+        else if (!strcmp(word, "wait")) word = "--wait";
+        else if (!strcmp(word, "reset")) word = "--reset";
+        else if (!strcmp(word, "path")) word = "--path";
+        else if (!strcmp(word, "list")) word = "--list";
         if (!strcmp(word, "--help") || !strcmp(word, "-h")) return emit(cb, ui_help);
         if (!strcmp(word, "--list")) { action = 0; continue; }
         if (!strcmp(word, "--path")) { action = 3; continue; }
