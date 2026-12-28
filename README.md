@@ -7,56 +7,45 @@ Sift, the cross-platform uploader, and the tools UI. The compiled extensions emb
 corresponding tool files. Tool commands stage and launch their tool;
 `oscp-upload` only stages files. No `aka` setup or HTTP server is required.
 
-## Read output and select a run
+## Quick start
 
-**Sliver console — install from OSCP Armory:**
+Install `oscp-tool` once from the OSCP Armory. Select your Sliver session normally.
+Then the usual workflow is just:
+
+```text
+oscp-winpeas
+oscp-tool-output
+```
+
+The reader follows the latest run automatically. Run it again for the next unread
+page; it says when you are caught up. Linux works the same way with `oscp-linpeas`.
+Existing logs remain readable without rerunning tools.
+
+Optional:
+
+```text
+oscp-tool-output --all       # replay
+oscp-tool-output --tail 40   # last 40 lines
+oscp-tool-status            # recorded runs only
+```
+
+`--help` lists the options. A name is optional (`oscp-tool-output winpeas`);
+explicit selection stays selected. Logs stay on the target; `--path` prints their
+location and a Loot command. FINISHED means the process exited, not that it succeeded.
+
+**Install — Sliver console:**
 
 ```text
 armory refresh --ignore-cache
 armory install oscp-tool --armory oscp-armory
 ```
 
-For a source build, install and load the local package instead:
-
-```text
-extensions install /home/kali/OSCP/resources/armory/toolbox-extension/dist/oscp-tool.tar.gz
-extensions load /home/kali/.sliver-client/extensions/oscp-tool
-```
-
-Accept replacement of the existing output/status commands when prompted. This
-package adds `oscp-tool` for Windows/Linux amd64 and updates the generic reader
-commands. Install copies files; load makes commands available in the current
-console. The signed release is also available through the separate OSCP Armory catalog.
-
-**Selected Sliver session:**
-
-```text
-oscp-tool
-oscp-tool use winpeas
-oscp-tool output
-oscp-tool output --tail 40
-oscp-tool output --all
-oscp-tool path
-```
-
-The list hides tools without runs. Select by its displayed number or short name
-(`winpeas`/`linpeas`); TAB completes action and tool names. `use` shows the run's
-output, up to 4 MiB, and advances its read position. Subsequent `output` calls
-read new data in 64 KiB pages. Selection and cursors stay inside the loaded
-extension in the selected session, not a global client preference.
-
-`output --head 40`, `--tail 40`, and `--all` are previews; they do not advance the
-normal reader. `--reset` replays its first page. `--wait 10` waits up to ten
-seconds for new data; output is returned at command completion, not streamed.
-Use `list --all` for unused tools and `path` for the raw log and a Loot command.
-`oscp-tool --help` and `oscp-tool help` describe these options. A native arrow-key
-picker needs Sliver client UI support; this extension uses names/IDs and TAB.
-
-The reader sends a single complete, NUL-terminated callback, decodes UTF-16 logs,
-and preserves Unicode across pages. A caught-up reader explicitly says there is
-no new output. Logs are retained on the target. `FINISHED` means the process
-exited, not that the tool succeeded. The new reader works with existing logs;
-there is no need to rerun winPEAS just to read its output.
+Automatic loading immediately after install and real flag TAB completion require
+the small [client UI patch](client-patch/README.md). An extension cannot change the
+client's install/completion implementation. With a stock client, installed commands
+load after a client restart, or `extensions load <installed-directory>` once.
+The target extensions themselves work with stock Sliver. The patched client needs
+no target agent or server replacement when using `sliver-client`.
 
 ## Upload the toolkit without running tools
 

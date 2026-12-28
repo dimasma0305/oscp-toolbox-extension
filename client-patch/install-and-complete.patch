@@ -1,0 +1,300 @@
+diff --git a/client/command/extensions/install.go b/client/command/extensions/install.go
+index 452c3b07..91998b56 100644
+--- a/client/command/extensions/install.go
++++ b/client/command/extensions/install.go
+@@ -145,6 +145,14 @@ func InstallFromDir(extLocalPath string, promptToOverwrite bool, con *console.Sl
+ 			}
+ 		}
+ 	}
++	installed, err := LoadExtensionManifest(filepath.Join(minstallPath, ManifestFileName))
++	if err != nil {
++		return fmt.Errorf("load installed extension: %w", err)
++	}
++	for _, command := range installed.ExtCommand {
++		ExtensionRegisterCommand(command, con.App.Menu("implant").Command, con)
++	}
++	con.ExposeCommands()
+ 	return nil
+ }
+ 
+diff --git a/client/command/extensions/load.go b/client/command/extensions/load.go
+index 5c1722e5..6a447fb4 100644
+--- a/client/command/extensions/load.go
++++ b/client/command/extensions/load.go
+@@ -46,6 +46,7 @@ import (
+ 	appConsole "github.com/reeflective/console"
+ 	"github.com/spf13/cobra"
+ 	"github.com/spf13/pflag"
++	"golang.org/x/mod/semver"
+ 	"google.golang.org/protobuf/proto"
+ )
+ 
+@@ -113,6 +114,7 @@ type ExtCommand struct {
+ 	LongHelp    string                 `json:"long_help"`
+ 	Files       []*extensionFile       `json:"files"`
+ 	Arguments   []*extensionArgument   `json:"arguments"`
++	Flags       []*extensionArgument   `json:"flags,omitempty"`
+ 	Entrypoint  string                 `json:"entrypoint"`
+ 	DependsOn   string                 `json:"depends_on"`
+ 	BOFExecutor string                 `json:"bof_executor"`
+@@ -213,7 +215,9 @@ func LoadExtensionManifest(manifestPath string) (*ExtensionManifest, error) {
+ 	}
+ 	manifest.RootPath = filepath.Dir(manifestPath)
+ 	for _, extManifest := range manifest.ExtCommand {
+-		loadedExtensions[extManifest.CommandName] = extManifest
++		if !keepRegisteredExtension(loadedExtensions[extManifest.CommandName], extManifest) {
++			loadedExtensions[extManifest.CommandName] = extManifest
++		}
+ 	}
+ 	loadedManifests[manifest.Name] = manifest
+ 
+@@ -326,6 +330,22 @@ func validManifest(manifest *ExtensionManifest) error {
+ 	return nil
+ }
+ 
++// keepRegisteredExtension avoids startup order downgrading a shared command.
++func keepRegisteredExtension(current, next *ExtCommand) bool {
++	if current == nil || current == next || current.Manifest == nil || next.Manifest == nil ||
++		current.Manifest.Name == next.Manifest.Name {
++		return false
++	}
++	oldVersion := "v" + strings.TrimPrefix(current.Manifest.Version, "v")
++	newVersion := "v" + strings.TrimPrefix(next.Manifest.Version, "v")
++	if semver.IsValid(oldVersion) && semver.IsValid(newVersion) {
++		if comparison := semver.Compare(oldVersion, newVersion); comparison != 0 {
++			return comparison > 0
++		}
++	}
++	return len(current.Flags) > len(next.Flags)
++}
++
+ // ExtensionRegisterCommand adds an extension command to the cobra command system.
+ // It validates the extension's arguments, updates the loadedExtensions map, and
+ // creates a cobra.Command with proper usage text, help documentation, and argument
+@@ -339,6 +359,20 @@ func ExtensionRegisterCommand(extCmd *ExtCommand, cmd *cobra.Command, con *conso
+ 		return
+ 	}
+ 
++	if keepRegisteredExtension(loadedExtensions[extCmd.CommandName], extCmd) {
++		return
++	}
++	// Refresh existing extension commands, never replace built-in commands.
++	for _, previous := range cmd.Commands() {
++		if previous.Name() != extCmd.CommandName {
++			continue
++		}
++		if previous.GroupID != consts.ExtensionHelpGroup {
++			con.PrintErrorf("Cannot replace built-in command %s\n", extCmd.CommandName)
++			return
++		}
++		cmd.RemoveCommand(previous)
++	}
+ 	loadedExtensions[extCmd.CommandName] = extCmd
+ 
+ 	usage := strings.Builder{}
+@@ -409,11 +443,30 @@ func ExtensionRegisterCommand(extCmd *ExtCommand, cmd *cobra.Command, con *conso
+ 	f := pflag.NewFlagSet(extCmd.CommandName, pflag.ContinueOnError)
+ 	f.BoolP("save", "s", false, "Save output to disk")
+ 	f.Int64P("timeout", "t", defaultTimeout, "command timeout in seconds")
++	// Native flags are UI metadata only. Raw arguments still reach the DLL/so.
++	for _, flag := range extCmd.Flags {
++		if f.Lookup(flag.Name) != nil {
++			continue
++		}
++		switch flag.Type {
++		case "bool":
++			f.Bool(flag.Name, false, flag.Desc)
++		case "int":
++			f.Int(flag.Name, 0, flag.Desc)
++		default:
++			f.String(flag.Name, "", flag.Desc)
++		}
++	}
+ 	extensionCmd.Flags().AddFlagSet(f)
+ 
+ 	// Completions
+ 	comps := carapace.Gen(extensionCmd)
+ 	makeExtensionArgCompleter(extCmd, cmd, comps)
++	values := carapace.ActionMap{}
++	for _, flag := range extCmd.Flags {
++		values[flag.Name] = carapace.ActionValues(flag.Choices...)
++	}
++	comps.FlagCompletion(values)
+ 
+ 	cmd.AddCommand(extensionCmd)
+ }
+@@ -847,7 +900,55 @@ func checkExtensionArgs(extCmd *ExtCommand) error {
+ // It provides completion for:
+ // 1. Positional arguments (before --)
+ // 2. Flag-style arguments after -- (e.g., --process, --shellcode)
++func nativeExtensionCompletion(extCmd *ExtCommand, c carapace.Context) carapace.Action {
++	flags := map[string]*extensionArgument{
++		"help":    {Name: "help", Type: "bool", Desc: "Show help"},
++		"save":    {Name: "save", Type: "bool", Desc: "Save output to disk"},
++		"timeout": {Name: "timeout", Type: "int", Desc: "Command timeout in seconds"},
++	}
++	names := []string{"--help", "Show help", "--save", "Save output to disk", "--timeout", "Command timeout in seconds"}
++	for _, flag := range extCmd.Flags {
++		flags[flag.Name] = flag
++		names = append(names, "--"+flag.Name, flag.Desc)
++	}
++	position := 0
++	var pending *extensionArgument
++	for _, arg := range c.Args {
++		if pending != nil {
++			pending = nil
++			continue
++		}
++		name := strings.TrimPrefix(strings.SplitN(arg, "=", 2)[0], "--")
++		if flag, ok := flags[name]; strings.HasPrefix(arg, "--") && ok {
++			if flag.Type != "bool" && !strings.Contains(arg, "=") {
++				pending = flag
++			}
++		} else {
++			position++
++		}
++	}
++	if pending != nil {
++		return carapace.ActionValues(pending.Choices...).Usage("%s", pending.Desc)
++	}
++	if strings.HasPrefix(c.Value, "-") {
++		return carapace.ActionValuesDescribed(names...).Tag("options")
++	}
++	if position < len(extCmd.Arguments) {
++		arg := extCmd.Arguments[position]
++		return carapace.ActionValues(arg.Choices...).Usage("%s", arg.Desc)
++	}
++	return carapace.ActionValues()
++}
++
+ func makeExtensionArgCompleter(extCmd *ExtCommand, _ *cobra.Command, comps *carapace.Carapace) {
++	if len(extCmd.Flags) > 0 {
++		// DisableFlagParsing makes native options positional to carapace too.
++		// Complete their names and values directly, without stripping RPC args.
++		comps.PositionalAnyCompletion(carapace.ActionCallback(func(c carapace.Context) carapace.Action {
++			return nativeExtensionCompletion(extCmd, c)
++		}))
++		return
++	}
+ 	var actions []carapace.Action
+ 
+ 	for _, arg := range extCmd.Arguments {
+diff --git a/client/command/extensions/easy_install_test.go b/client/command/extensions/easy_install_test.go
+new file mode 100644
+index 00000000..356a3bab
+--- /dev/null
++++ b/client/command/extensions/easy_install_test.go
+@@ -0,0 +1,113 @@
++package extensions
++
++import (
++	"bytes"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/bishopfox/sliver/client/assets"
++	consts "github.com/bishopfox/sliver/client/constants"
++	"github.com/carapace-sh/carapace"
++	"github.com/spf13/cobra"
++)
++
++func isolateEasyTest(t *testing.T) {
++	previousCommands, previousManifests := loadedExtensions, loadedManifests
++	loadedExtensions, loadedManifests = map[string]*ExtCommand{}, map[string]*ExtensionManifest{}
++	t.Cleanup(func() { loadedExtensions, loadedManifests = previousCommands, previousManifests })
++}
++
++func TestInstallRegistersImmediatelyAndReinstallRefreshes(t *testing.T) {
++	isolateEasyTest(t)
++	t.Setenv("SLIVER_CLIENT_ROOT_DIR", t.TempDir())
++	archive := writeInstallArchive(t, "./",
++		installArchiveMember{name: ManifestFileName, data: []byte(installTestManifest)},
++		installArchiveMember{name: "foo/test.dll", data: []byte("harmless fixture")})
++	con := testInstallConsole(t)
++	root := con.App.Menu("implant").Command
++	for i := 0; i < 2; i++ {
++		if err := InstallFromDir(archive, false, con, true); err != nil {
++			t.Fatal(err)
++		}
++		found := 0
++		for _, c := range root.Commands() {
++			if c.Name() == "test-command" {
++				found++
++			}
++		}
++		if found != 1 {
++			t.Fatalf("install %d: %d commands, want one", i, found)
++		}
++		if got := loadedExtensions["test-command"].Manifest.RootPath; got != filepath.Join(assets.GetExtensionsDir(), "test-extension") {
++			t.Fatalf("root %s", got)
++		}
++	}
++}
++
++func TestSharedReaderKeepsNewMetadata(t *testing.T) {
++	isolateEasyTest(t)
++	con := testInstallConsole(t)
++	root := con.App.Menu("implant").Command
++	makeReader := func(name, version string, flags bool) *ExtCommand {
++		c := &ExtCommand{CommandName: "oscp-tool-output", Help: "Read output", Files: []*extensionFile{{OS: "windows", Arch: "amd64", Path: "fixture.dll"}}}
++		c.Manifest = &ExtensionManifest{Name: name, Version: version, ExtCommand: []*ExtCommand{c}}
++		if flags {
++			c.Flags = []*extensionArgument{{Name: "all", Type: "bool", Desc: "Replay log"}, {Name: "tail", Type: "int", Desc: "Last N lines"}}
++		}
++		return c
++	}
++	current := makeReader("ui", "1.2.1", true)
++	ExtensionRegisterCommand(current, root, con)
++	ExtensionRegisterCommand(makeReader("old-tools", "1.0.5", false), root, con)
++	ExtensionRegisterCommand(makeReader("tools", "1.2.1", false), root, con)
++	if loadedExtensions[current.CommandName] != current {
++		t.Fatal("old package replaced newer reader")
++	}
++	c, _, err := root.Find([]string{current.CommandName})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if c.Flags().Lookup("all") == nil || c.Flags().Lookup("tail") == nil {
++		t.Fatal("reader flag definitions missing")
++	}
++	if !c.DisableFlagParsing {
++		t.Fatal("native flags must still pass through unchanged")
++	}
++	_, _, _, args := splitExtensionArgs([]string{"--all", "--tail", "40"})
++	if strings.Join(args, " ") != "--all --tail 40" {
++		t.Fatal(args)
++	}
++}
++
++func TestNativeReaderHelpAndCompletion(t *testing.T) {
++	isolateEasyTest(t)
++	con := testInstallConsole(t)
++	root := &cobra.Command{Use: "test"}
++	root.AddGroup(&cobra.Group{ID: consts.ExtensionHelpGroup, Title: "Extensions"})
++	reader := &ExtCommand{CommandName: "reader", Help: "Read latest log", Files: []*extensionFile{{OS: "linux", Arch: "amd64", Path: "fixture.so"}},
++		Arguments: []*extensionArgument{{Name: "tool", Type: "string", Desc: "Optional tool", Optional: true, Choices: []string{"winpeas", "linpeas"}}},
++		Flags:     []*extensionArgument{{Name: "all", Type: "bool", Desc: "Replay log"}, {Name: "tail", Type: "int", Desc: "Last N lines"}}}
++	reader.Manifest = &ExtensionManifest{Name: "ui", Version: "1.2.1"}
++	ExtensionRegisterCommand(reader, root, con)
++	carapace.Gen(root)
++	for _, test := range []struct {
++		args []string
++		want string
++	}{
++		{[]string{"reader", "--help"}, "--all"},
++		{[]string{"_carapace", "export", "test", "reader", "--a"}, "--all"},
++		{[]string{"_carapace", "export", "test", "reader", "win"}, "winpeas"},
++	} {
++		var out bytes.Buffer
++		root.SetOut(&out)
++		root.SetErr(&out)
++		root.SetArgs(test.args)
++		if err := root.Execute(); err != nil {
++			t.Fatal(err)
++		}
++		if !strings.Contains(out.String(), test.want) {
++			t.Fatalf("%v: missing %s in %s", test.args, test.want, out.String())
++		}
++	}
++}

@@ -50,7 +50,7 @@ LINUX_COMMANDS = [
     ("oscp-linux-status", "OsCpLinuxStatus"),
 ]
 SIFT_COMMANDS = [("oscp-sift", "OsCpSift"), ("oscp-sift-output", "OsCpSiftOutput"), ("oscp-sift-status", "OsCpSiftStatus")]
-CORE_VERSION = "1.2.0"
+CORE_VERSION = "1.2.1"
 UPLOAD_VERSION = "1.1.0"
 UPLOAD_WINDOWS_EXTRA = {
     "sift.exe": "sift.exe",
@@ -166,23 +166,7 @@ def tools_ui(tools, out):
     for command in manifest["commands"]:
         command["files"].append({"os": "linux", "arch": "amd64", "path": binaries[1].name})
     command = manifest["commands"][0]
-    command["long_help"] = (
-        "\nList, select and read runs on the selected Sliver session. No Sliver client patch is required.\n\n"
-        "  oscp-tool                         List recorded runs\n"
-        "  oscp-tool list --all              Include unused tools\n"
-        "  oscp-tool use <ID|NAME>            Select and display output\n"
-        "  oscp-tool output                  Next unread 64 KiB page\n"
-        "  oscp-tool output --all            Replay from top (max 4 MiB)\n"
-        "  oscp-tool output --head 40        First 40 lines\n"
-        "  oscp-tool output --tail 40        Last 40 lines\n"
-        "  oscp-tool output --reset          Restart reading\n"
-        "  oscp-tool output --wait 10        Wait for new output (0-45 seconds)\n"
-        "  oscp-tool path                    Log path and Loot command\n\n"
-        "Names accept winpeas or oscp-winpeas. TAB completes actions and names. "
-        "Head/tail/all are previews and do not advance the normal reader. "
-        "UTF-16 logs are decoded. Output is returned per command, not live streaming. "
-        "Interactive arrow-key menus require client UI support; this package uses IDs/names.\n"
-    )
+    command["long_help"] = "Run a tool, then oscp-tool-output. No selection needed. Optional: oscp-tool use NAME pins a run; oscp-tool lists runs."
     choices = sorted({name.removeprefix("oscp-") for name, _ in WIN_COMMANDS[:16] + LINUX_COMMANDS[:4]} | {"sift"})
     command["arguments"] = [
         {"name": "action", "type": "string", "desc": "list/use/output/path/help", "optional": True,
@@ -191,6 +175,21 @@ def tools_ui(tools, out):
         {"name": "options", "type": "string", "desc": "Output options", "optional": True,
          "choices": ["--all", "--head", "--tail", "--reset", "--wait", "--path"]},
     ]
+    reader = manifest["commands"][1]
+    reader["arguments"] = [{"name": "tool", "type": "string", "desc": "Optional tool; defaults to latest", "optional": True, "choices": choices}]
+    reader["flags"] = [
+        {"name": name, "type": kind, "desc": desc}
+        for name, kind, desc in [
+            ("all", "bool", "Replay complete log"),
+            ("tail", "int", "Last N lines"), ("head", "int", "First N lines"),
+            ("wait", "int", "Wait 0-45 seconds"),
+            ("reset", "bool", "Restart reading"),
+            ("path", "bool", "Log path and Loot command"),
+            ("list", "bool", "List recorded runs"),
+        ]
+    ]
+    manifest["commands"][2]["arguments"] = []
+    manifest["commands"][2]["flags"] = [{"name": "all", "type": "bool", "desc": "Include unused tools"}]
     return [create_archive(out, "oscp-tool", manifest, binaries)]
 
 

@@ -40,14 +40,15 @@ static int ui_find(const char *name) {
 
 static int ui_default(void) {
     if (ui_selected >= 0) return ui_selected;
+    int latest = -1;
     unsigned long long newest = 0;
     for (size_t i = 0; i < UI_COUNT; i++) {
         struct ui_info info; ui_info(i, &info);
         if (!strcmp(info.status, "NOT_STARTED")) continue;
         unsigned long long stamp = ui_log_time(i);
-        if (ui_selected < 0 || stamp > newest) { newest = stamp; ui_selected = (int)i; }
+        if (latest < 0 || stamp > newest) { newest = stamp; latest = (int)i; }
     }
-    return ui_selected;
+    return latest;
 }
 
 static void ui_size(char *out, size_t cap, unsigned long long bytes) {
@@ -146,7 +147,6 @@ static char *ui_lines(char *text, int mode, unsigned lines) {
 
 static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wait, sliver_output cb) {
     if (index < 0) return ui_list(0, cb);
-    ui_selected = index;
     struct ui_info info; ui_info((size_t)index, &info);
     struct ui_cursor *cursor = &ui_cursors[index];
     if (reset) memset(cursor, 0, sizeof(*cursor));
@@ -197,8 +197,8 @@ static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wa
     snprintf(header, sizeof(header), "%s | %s | pid=%lu | %s\n%sbytes %llu-%llu of %llu%s\n\n",
         ui_name(index), info.status, info.pid, size, mode && mode != 4 ? "Preview: " : "Read: ", start, start + consumed, info.bytes,
         more ? " | more available" : "");
-    const char *notice = !*body ? "[No new output. Caught up; use output --reset to replay or output --wait 10 to wait for new data.]\n" : "";
-    const char *hint = more ? "\n[More output available. Run oscp-tool output again; --all replays up to 4 MiB.]\n" : "";
+    const char *notice = !*body ? "[No new output. Caught up. Replay: oscp-tool-output --all. Wait: oscp-tool-output --wait 10.]\n" : "";
+    const char *hint = more ? "\n[More output: run oscp-tool-output again. Replay: oscp-tool-output --all.]\n" : "";
     size_t length = strlen(header) + strlen(body) + strlen(notice) + strlen(hint);
     char *message = malloc(length + 1);
     if (!message) { free(decoded); return emit(cb, "ERROR: out of memory formatting output\n"); }
