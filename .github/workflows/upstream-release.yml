@@ -1,0 +1,158 @@
+name: Refresh official tool releases
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publish even when upstream input bytes have not changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-tool-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.refresh.outputs.changed }}
+      tag: ${{ steps.refresh.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require configured signing key
+        env:
+          SIGNING_KEY: ${{ secrets.MINISIGN_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo '::error::MINISIGN_PRIVATE_KEY is not configured. No unsigned release will be published.'
+            exit 1
+          fi
+      - name: Install local build dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=1 update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 binutils-mingw-w64-x86-64 minisign
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/oscp-upstreams
+          key: upstream-assets-${{ github.run_id }}
+          restore-keys: upstream-assets-
+      - name: Restore signed previous inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/previous /tmp/oscp-tools /tmp/oscp-release
+          gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName > /tmp/previous/tag
+          gh release download --repo "$GITHUB_REPOSITORY" --dir /tmp/previous --pattern 'toolkit-build-inputs.tar.gz*'
+          python3 release_inputs.py unpack --tools /tmp/oscp-tools --file /tmp/previous/toolkit-build-inputs.tar.gz
+      - name: Resolve official upstream changes
+        id: refresh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          before=$(python3 release_inputs.py fingerprint --tools /tmp/oscp-tools)
+          python3 update_tools.py --tools /tmp/oscp-tools --refresh --strict
+          after=$(python3 release_inputs.py fingerprint --tools /tmp/oscp-tools)
+          if [ "$before" = "$after" ] && [ "$FORCE" != true ]; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            echo 'Official inputs unchanged; no release created.'
+            exit 0
+          fi
+          tag=$(python3 -c 'import re; from pathlib import Path; m=re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)",Path("/tmp/previous/tag").read_text().strip()); assert m, "Invalid previous release tag"; a,b,c=map(int,m.groups()); print(f"v{a}.{b}.{c+1}")')
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Verify updater and local harmless fixtures
+        if: steps.refresh.outputs.changed == 'true'
+        run: |
+          python3 tests/test_updates.py
+          python3 tests/test_stage_identity.py
+          python3 tests/test_linux_status.py
+          python3 tests/test_completion.py
+          python3 tests/test_upload.py --keep-build /tmp/fixtures/upload
+          python3 tests/test_tool_ui.py --keep-build /tmp/fixtures/ui
+      - name: Build and sign release packages
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          SIGNING_KEY: ${{ secrets.MINISIGN_PRIVATE_KEY }}
+          TAG: ${{ steps.refresh.outputs.tag }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          python3 build.py --tools /tmp/oscp-tools --out /tmp/build --no-update-tools --version "${TAG#v}" --key "$key"
+          cp /tmp/build/oscp-*.tar.gz /tmp/build/oscp-*.minisig /tmp/oscp-release/
+          cp /tmp/build/tool-versions.json /tmp/oscp-release/
+          python3 release_inputs.py pack --tools /tmp/oscp-tools --file /tmp/oscp-release/toolkit-build-inputs.tar.gz
+          minisign -S -W -s "$key" -m /tmp/oscp-release/toolkit-build-inputs.tar.gz -x /tmp/oscp-release/toolkit-build-inputs.tar.gz.minisig -t "OSCP toolkit build inputs $TAG" -q
+          for package in /tmp/oscp-release/oscp-*.tar.gz; do
+            minisign -V -p release.pub -m "$package" -x "${package%.tar.gz}.minisig" -q
+          done
+          minisign -V -p release.pub -m /tmp/oscp-release/toolkit-build-inputs.tar.gz -q
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path('/tmp/oscp-release/tool-versions.json').read_text())
+          rows=['Official upstream tool refresh. Stock Sliver compatibility is unchanged.', '', '| Tool | State | Version / limitation |', '| --- | --- | --- |']
+          for name,tool in data['tools'].items():
+              rows.append(f"| {name} | {tool['status']} | {tool.get('version',tool.get('reason',''))} |")
+          rows += ['', 'winPEAS may include the documented resource-only .NET regex compatibility transform. Exact hashes and provenance are in tool-versions.json.', '', 'Update installed packages through normal Armory refresh/reinstall and reopen the client. Already-loaded extensions do not hot-update.']
+          Path('/tmp/oscp-release/RELEASE.md').write_text('\n'.join(rows)+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: steps.refresh.outputs.changed == 'true'
+        with:
+          name: upstream-release
+          path: /tmp/oscp-release/
+      - uses: actions/upload-artifact@v4
+        if: steps.refresh.outputs.changed == 'true'
+        with:
+          name: upstream-windows-fixtures
+          path: |
+            /tmp/fixtures/
+            /tmp/oscp-tools/winPEASany.exe
+
+  windows-regression:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-windows-fixtures
+          path: fixtures
+      - name: Test completion output and upload staging with harmless children
+        shell: pwsh
+        run: |
+          ./tests/test_tool_ui_windows.ps1 -DllPath ./fixtures/fixtures/ui/windows-toolbox.dll
+          ./tests/test_upload_windows.ps1 -DllPath ./fixtures/fixtures/upload/upload-windows.dll
+      - name: Validate released winPEAS regex resources without running the scanner
+        shell: pwsh
+        run: ./tests/test_winpeas_regexes.ps1 -AssemblyPath ./fixtures/oscp-tools/winPEASany.exe
+
+  publish:
+    needs: [prepare, windows-regression]
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-release
+          path: release
+      - name: Publish verified signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          gh release create "$TAG" --target "$COMMIT" --title "$TAG — official tool refresh" --notes-file release/RELEASE.md release/oscp-*.tar.gz release/oscp-*.minisig release/toolkit-build-inputs.tar.gz release/toolkit-build-inputs.tar.gz.minisig release/tool-versions.json

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("toolbox_build", ROOT / "build.py")
 build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
+build.stage_suffix = lambda version, sources: "1.1.0"
 
 
 def invoke(library, argument=b""):
@@ -97,13 +98,13 @@ def main():
                 del os.environ["TAR_OPTIONS"]
             else:
                 os.environ["TAR_OPTIONS"] = old_options
-        assert result.startswith("READY linux/amd64 files=5"), result
+        assert result.startswith(f"READY linux/amd64 files={len(inventory['linux'])}"), result
         assert f"Path: {stage}\n" in result and "No tools or agents were started" in result
         expected = inventory["linux"]
         assert set(p.name for p in stage.iterdir()) == set(expected)
         assert all((stage / name).stat().st_size == length for name, length in expected.items())
         assert stage.stat().st_mode & 0o777 == 0o700
-        assert all((stage / name).stat().st_mode & 0o100 for name in expected if name != "README.md")
+        assert all((stage / name).stat().st_mode & 0o100 for name in expected if name not in ("README.md", "tool-versions.json"))
         before = {name: (stage / name).stat().st_mtime_ns for name in expected}
         assert invoke(library).startswith("READY ")
         assert before == {name: (stage / name).stat().st_mtime_ns for name in expected}

@@ -37,7 +37,7 @@ jobs:
           PY
       - name: Compile and validate manifests
         run: |
-          python3 build.py --tools /tmp/oscp-tool-stubs --out /tmp/oscp-build
+          python3 build.py --tools /tmp/oscp-tool-stubs --out /tmp/oscp-build --no-update-tools
           python3 - <<'PY'
           import json, tarfile
           from pathlib import Path
@@ -50,6 +50,10 @@ jobs:
           PY
       - name: Verify Linux status transitions
         run: python3 tests/test_linux_status.py
+      - name: Verify updater caching, integrity and content-based staging
+        run: |
+          python3 tests/test_updates.py
+          python3 tests/test_stage_identity.py
       - name: Verify direct completion output with harmless children
         run: python3 tests/test_completion.py
       - name: Verify upload-only packaging and Linux staging

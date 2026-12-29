@@ -1,0 +1,322 @@
+{
+  "schema": 1,
+  "tools": [
+    {
+      "id": "winpeas",
+      "commands": [
+        "oscp-winpeas"
+      ],
+      "kind": "release",
+      "repo": "peass-ng/PEASS-ng",
+      "assets": [
+        {
+          "pattern": "^winPEASany\\.exe$",
+          "targets": [
+            "winPEASany.exe"
+          ],
+          "transform": "winpeas-regex"
+        }
+      ]
+    },
+    {
+      "id": "winpeas-bat",
+      "commands": [
+        "oscp-winpeas-bat"
+      ],
+      "kind": "release",
+      "repo": "peass-ng/PEASS-ng",
+      "assets": [
+        {
+          "pattern": "^winPEAS\\.bat$",
+          "targets": [
+            "winPEAS.bat"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linpeas",
+      "commands": [
+        "oscp-linpeas"
+      ],
+      "kind": "release",
+      "repo": "peass-ng/PEASS-ng",
+      "assets": [
+        {
+          "pattern": "^linpeas\\.sh$",
+          "targets": [
+            "linux-oscp-kit/linpeas.sh",
+            "linpeas.sh"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lse",
+      "commands": [
+        "oscp-lse"
+      ],
+      "kind": "file",
+      "repo": "diego-treitos/linux-smart-enumeration",
+      "path": "lse.sh",
+      "targets": [
+        "linux-oscp-kit/lse.sh"
+      ]
+    },
+    {
+      "id": "pspy",
+      "commands": [
+        "oscp-pspy"
+      ],
+      "kind": "release",
+      "repo": "DominicBreuker/pspy",
+      "assets": [
+        {
+          "pattern": "^pspy64$",
+          "targets": [
+            "linux-oscp-kit/pspy64"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mimikatz",
+      "commands": [
+        "oscp-mimikatz"
+      ],
+      "kind": "release",
+      "repo": "gentilkiwi/mimikatz",
+      "assets": [
+        {
+          "pattern": "^mimikatz_trunk\\.zip$",
+          "member": "x64/mimikatz.exe",
+          "targets": [
+            "mimikatz.exe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "godpotato",
+      "commands": [
+        "oscp-godpotato"
+      ],
+      "kind": "release",
+      "repo": "BeichenDream/GodPotato",
+      "assets": [
+        {
+          "pattern": "^GodPotato-NET4\\.exe$",
+          "targets": [
+            "GodPotato-NET4.exe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "printspoofer",
+      "commands": [
+        "oscp-printspoofer"
+      ],
+      "kind": "release",
+      "repo": "itm4n/PrintSpoofer",
+      "assets": [
+        {
+          "pattern": "^PrintSpoofer64\\.exe$",
+          "targets": [
+            "PrintSpoofer64.exe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sharphound",
+      "commands": [
+        "oscp-sharphound"
+      ],
+      "kind": "release",
+      "repo": "SpecterOps/SharpHound",
+      "assets": [
+        {
+          "pattern": "^SharpHound_v[0-9.]+_windows_x86\\.zip$",
+          "member": "SharpHound.exe",
+          "targets": [
+            "SharpHound.exe"
+          ]
+        },
+        {
+          "pattern": "^SharpHound_v[0-9.]+_windows_x86\\.zip$",
+          "member": "SharpHound.exe.config",
+          "optional": true,
+          "targets": [
+            "SharpHound.exe.config"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snaffler",
+      "commands": [
+        "oscp-snaffler"
+      ],
+      "kind": "release",
+      "repo": "SnaffCon/Snaffler",
+      "assets": [
+        {
+          "pattern": "^[Ss]naffler\\.exe$",
+          "targets": [
+            "Snaffler.exe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "privesccheck",
+      "commands": [
+        "oscp-privesccheck"
+      ],
+      "kind": "release",
+      "repo": "itm4n/PrivescCheck",
+      "assets": [
+        {
+          "pattern": "^PrivescCheck\\.ps1$",
+          "targets": [
+            "PrivescCheck.ps1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "powerup",
+      "commands": [
+        "oscp-powerup"
+      ],
+      "kind": "file",
+      "repo": "PowerShellMafia/PowerSploit",
+      "path": "Privesc/PowerUp.ps1",
+      "targets": [
+        "PowerUp.ps1"
+      ]
+    },
+    {
+      "id": "powercat",
+      "commands": [
+        "oscp-powercat"
+      ],
+      "kind": "file",
+      "repo": "besimorhino/powercat",
+      "path": "powercat.ps1",
+      "targets": [
+        "powercat.ps1"
+      ]
+    },
+    {
+      "id": "conpty",
+      "commands": [
+        "oscp-conpty"
+      ],
+      "kind": "file",
+      "repo": "antonioCoco/ConPtyShell",
+      "path": "Invoke-ConPtyShell.ps1",
+      "targets": [
+        "Invoke-ConPtyShell.ps1"
+      ]
+    },
+    {
+      "id": "ligolo",
+      "commands": [
+        "oscp-ligolo-agent"
+      ],
+      "kind": "release",
+      "repo": "nicocha30/ligolo-ng",
+      "assets": [
+        {
+          "pattern": "^ligolo-ng_agent_.*_windows_amd64\\.zip$",
+          "member": "agent.exe",
+          "targets": [
+            "upstream/ligolo/windows/agent.exe"
+          ]
+        },
+        {
+          "pattern": "^ligolo-ng_agent_.*_linux_amd64\\.tar\\.gz$",
+          "member": "agent",
+          "targets": [
+            "upstream/ligolo/linux/agent"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rubeus",
+      "commands": [
+        "oscp-rubeus"
+      ],
+      "kind": "retained",
+      "repo": "GhostPack/Rubeus",
+      "reason": "Official source project; no compatible official binary resolver. Existing binary is retained, not labelled latest.",
+      "targets": [
+        "Rubeus.exe"
+      ]
+    },
+    {
+      "id": "sharpdpapi",
+      "commands": [
+        "oscp-sharpdpapi"
+      ],
+      "kind": "retained",
+      "repo": "GhostPack/SharpDPAPI",
+      "reason": "Official source project; no compatible official binary resolver. Existing binary is retained, not labelled latest.",
+      "targets": [
+        "SharpDPAPI.exe"
+      ]
+    },
+    {
+      "id": "sharpgpoabuse",
+      "commands": [
+        "oscp-sharpgpoabuse"
+      ],
+      "kind": "retained",
+      "repo": "FSecureLABS/SharpGPOAbuse",
+      "reason": "Source build and dependency matching required; existing binary is retained, not labelled latest.",
+      "targets": [
+        "SharpGPOAbuse.exe",
+        "CommandLine.dll"
+      ]
+    },
+    {
+      "id": "ncat",
+      "commands": [
+        "oscp-ncat"
+      ],
+      "kind": "retained",
+      "repo": "nmap/nmap",
+      "reason": "Current standalone Windows Ncat/dependency artifact resolver unavailable; existing bundle is retained.",
+      "targets": [
+        "ncat.exe",
+        "libeay32.dll",
+        "ssleay32.dll"
+      ]
+    },
+    {
+      "id": "sift",
+      "commands": [
+        "oscp-sift"
+      ],
+      "kind": "retained",
+      "reason": "Existing binary provenance is not established. Do not guess an upstream repository or claim latest.",
+      "targets": [
+        "sift.exe"
+      ]
+    },
+    {
+      "id": "snaffler-color",
+      "commands": [
+        "oscp-snaffler-color"
+      ],
+      "kind": "local",
+      "reason": "Workspace-maintained formatting helper; packaged from this repository and local tool inventory.",
+      "targets": [
+        "Show-SnafflerColor.ps1"
+      ]
+    }
+  ]
+}

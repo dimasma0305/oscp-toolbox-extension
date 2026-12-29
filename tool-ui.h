@@ -215,6 +215,7 @@ static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wa
 }
 
 static const char *ui_help =
+    "oscp-tool versions              Show packaged upstream versions and integrity status\n"
     "oscp-tool                       List recorded runs (unused tools hidden)\n"
     "oscp-tool list --all            Include tools that have never run\n"
     "oscp-tool use <ID|NAME>          Select a run and show its output\n"
@@ -229,12 +230,26 @@ static const char *ui_help =
     "Selection and read positions belong to this loaded extension instance.\n"
     "Legacy oscp-tool-output/oscp-linux-output accept the same output options.\n";
 
+static int ui_versions(sliver_output cb) {
+    FILE *file = ui_open_versions();
+    if (!file) return emit(cb, "No packaged version inventory is staged yet. Run a tool from this package, then oscp-tool versions.\n");
+    char *text = malloc(262146);
+    if (!text) { fclose(file); return emit(cb, "ERROR: out of memory reading versions\n"); }
+    size_t count = fread(text, 1, 262145, file); int failed = ferror(file); fclose(file);
+    if (failed || count > 262144 || memchr(text, 0, count)) {
+        free(text); return emit(cb, "ERROR: invalid or overlong version inventory\n");
+    }
+    text[count] = 0;
+    emit(cb, text); free(text); return 0;
+}
+
 static int ui_dispatch(char *args, uint32_t size, sliver_output cb, int legacy) {
     if (size > 1024 || (size && !args)) return emit(cb, "ERROR: invalid or overlong options\n");
     char input[1025] = {0}; if (size) memcpy(input, args, size);
     if (strlen(input) != size) return emit(cb, "ERROR: options contain embedded NUL bytes\n");
     char *words[32]; size_t n = 0; char *p = input;
     while (*p) { while (isspace((unsigned char)*p)) p++; if (!*p) break; if (n == 32) return emit(cb, "ERROR: too many options\n"); words[n++] = p; while (*p && !isspace((unsigned char)*p)) p++; if (*p) *p++ = 0; }
+    if (!legacy && n == 1 && !strcmp(words[0], "versions")) return ui_versions(cb);
     size_t at = 0; int action = legacy, mode = 0, reset = 0, all = 0, index = -1; unsigned lines = 40, wait = 0;
     /* action: 0=list, 1=output, 2=status, 3=path, 4=use */
     if (!legacy && n && words[0][0] != '-') {

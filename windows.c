@@ -9,6 +9,15 @@
 
 typedef int (__stdcall *sliver_output)(char *, int);
 static HMODULE self_module;
+#ifndef OSCP_CORE_STAGE
+#define OSCP_CORE_STAGE L"1.0.1"
+#endif
+#ifndef OSCP_SIFT_STAGE
+#define OSCP_SIFT_STAGE L"1.0.1"
+#endif
+#ifndef OSCP_UPLOAD_STAGE
+#define OSCP_UPLOAD_STAGE L"1.1.0"
+#endif
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
     (void)reserved;
@@ -23,7 +32,7 @@ struct tool { const char *name; const wchar_t *file; enum tool_kind kind; };
 static const struct tool tools[] = {
     {"oscp-sift", L"sift.exe", TOOL_EXE},
 };
-static const wchar_t *stage_name = L"oscp-sift-1.0.1";
+static const wchar_t *stage_name = L"oscp-sift-" OSCP_SIFT_STAGE;
 #else
 static const struct tool tools[] = {
     {"oscp-godpotato", L"GodPotato-NET4.exe", TOOL_EXE},
@@ -44,7 +53,7 @@ static const struct tool tools[] = {
     {"oscp-snaffler-color", L"SnafflerColor-CLI.ps1", TOOL_PS1},
     {"oscp-sift", L"sift.exe", TOOL_EXE}, /* Read Sift's separate staging directory in the UI. */
 };
-static const wchar_t *stage_name = L"oscp-win-tools-1.0.1";
+static const wchar_t *stage_name = L"oscp-win-tools-" OSCP_CORE_STAGE;
 #endif
 
 #ifdef TOOLBOX_UPLOAD
@@ -68,7 +77,7 @@ static int stage_dir(wchar_t *out, size_t cap) {
     if (!n || n >= sizeof(temp) / sizeof(temp[0])) return 0;
     int count = swprintf(out, cap, L"%ls%ls", temp,
 #ifdef TOOLBOX_UPLOAD
-        L"oscp-upload-windows-1.1.0"
+        L"oscp-upload-windows-" OSCP_UPLOAD_STAGE
 #else
         stage_name
 #endif
@@ -303,7 +312,7 @@ static int tool_stage_dir(size_t index, wchar_t *dir, size_t cap) {
         wchar_t temp[MAX_PATH * 2];
         DWORD count = GetTempPathW(sizeof(temp)/sizeof(temp[0]), temp);
         if (!count || count >= sizeof(temp)/sizeof(temp[0])) return 0;
-        int n = swprintf(dir, cap, L"%lsoscp-sift-1.0.1", temp);
+        int n = swprintf(dir, cap, L"%lsoscp-sift-%ls", temp, OSCP_SIFT_STAGE);
         return n > 0 && (size_t)n < cap;
     }
 #endif
@@ -466,6 +475,12 @@ static unsigned long long ui_log_time(size_t index) {
 }
 
 static void ui_pause(void) { Sleep(200); }
+static FILE *ui_open_versions(void) {
+    wchar_t dir[MAX_PATH * 4], path[MAX_PATH * 4];
+    if (!stage_dir(dir, sizeof(dir)/sizeof(dir[0])) ||
+        !path_join(path, sizeof(path)/sizeof(path[0]), dir, L"tool-versions.json")) return NULL;
+    return _wfopen(path, L"rb");
+}
 #define UI_SEEK _fseeki64
 #define UI_TELL _ftelli64
 #include "tool-ui.h"

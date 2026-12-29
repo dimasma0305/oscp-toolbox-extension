@@ -29,13 +29,19 @@ static int oscp_stat(const char *path, struct stat *attrs) {
 
 typedef int (*sliver_output)(char *, int);
 extern const unsigned char toolkit_start[], toolkit_end[];
+#ifndef OSCP_CORE_STAGE
+#define OSCP_CORE_STAGE "/tmp/oscp-linux-tools-1.0.1"
+#endif
+#ifndef OSCP_UPLOAD_FORMAT
+#define OSCP_UPLOAD_FORMAT "/tmp/oscp-upload-linux-%lu-1.1.0"
+#endif
 #ifdef TOOLBOX_UPLOAD
 #include "upload-linux-files.h"
 #define UPLOAD_COUNT (sizeof(upload_files) / sizeof(upload_files[0]))
 static char upload_stage[128];
 static const char *stage_dir = upload_stage;
 #else
-static const char *stage_dir = "/tmp/oscp-linux-tools-1.0.1";
+static const char *stage_dir = OSCP_CORE_STAGE;
 #endif
 
 struct tool { const char *name; const char *file; int shell; int ligolo; };
@@ -69,7 +75,7 @@ static int upload_complete(void) {
         if (!join(path, sizeof(path), upload_files[i].name) || upload_lstat(path, &attrs) < 0 ||
             !S_ISREG(attrs.st_mode) || attrs.st_uid != geteuid() ||
             (unsigned long long)attrs.st_size != upload_files[i].size) return 0;
-        if (strcmp(upload_files[i].name, "README.md") && !(attrs.st_mode & S_IXUSR)) return 0;
+        if (strcmp(upload_files[i].name, "README.md") && strcmp(upload_files[i].name, "tool-versions.json") && !(attrs.st_mode & S_IXUSR)) return 0;
     }
     return 1;
 }
@@ -78,7 +84,7 @@ static int upload_complete(void) {
 static int ensure_staged(sliver_output cb) {
 #ifdef TOOLBOX_UPLOAD
     if (!*upload_stage) snprintf(upload_stage, sizeof(upload_stage),
-        "/tmp/oscp-upload-linux-%lu-1.1.0", (unsigned long)geteuid());
+        OSCP_UPLOAD_FORMAT, (unsigned long)geteuid());
     if (mkdir(stage_dir, 0700) < 0 && errno != EEXIST) return emit(cb, "ERROR: cannot create tool directory\n");
     struct stat attrs;
     if (upload_lstat(stage_dir, &attrs) < 0 || !S_ISDIR(attrs.st_mode) ||
@@ -318,6 +324,11 @@ static unsigned long long ui_log_time(size_t index) {
 }
 
 static void ui_pause(void) { usleep(200000); }
+static FILE *ui_open_versions(void) {
+    char path[256];
+    if (!join(path, sizeof(path), "tool-versions.json")) return NULL;
+    return fopen(path, "rb");
+}
 #define UI_SEEK fseeko
 #define UI_TELL ftello
 #include "tool-ui.h"

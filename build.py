@@ -4,6 +4,7 @@
 import argparse
 import base64
 import json
+import hashlib
 from pathlib import Path
 import subprocess
 import tarfile
@@ -50,8 +51,8 @@ LINUX_COMMANDS = [
     ("oscp-linux-status", "OsCpLinuxStatus"),
 ]
 SIFT_COMMANDS = [("oscp-sift", "OsCpSift"), ("oscp-sift-output", "OsCpSiftOutput"), ("oscp-sift-status", "OsCpSiftStatus")]
-CORE_VERSION = "1.2.4"
-UPLOAD_VERSION = "1.1.0"
+CORE_VERSION = "1.3.0"
+UPLOAD_VERSION = "1.3.0"
 UPLOAD_WINDOWS_EXTRA = {
     "sift.exe": "sift.exe",
     "ligolo-agent.exe": "ligolo-ng-0.9.2/agent.exe",
@@ -60,6 +61,33 @@ UPLOAD_WINDOWS_EXTRA = {
 
 def call(*argv):
     subprocess.run(argv, check=True)
+
+
+def stage_suffix(version, sources):
+    identity = hashlib.sha256()
+    for name, path in sorted(sources.items()):
+        identity.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return version + "-" + identity.hexdigest()[:16]
+
+
+def tool_source(tools, name):
+    if name == "ligolo-windows":
+        updated = tools / "upstream/ligolo/windows/agent.exe"
+        return updated if updated.is_file() else tools / "ligolo-ng-0.9.2/agent.exe"
+    if name == "ligolo-linux":
+        updated = tools / "upstream/ligolo/linux/agent"
+        return updated if updated.is_file() else tools / "ligolo-ng-0.9.2-linux/agent"
+    return tools / name
+
+
+def version_inventory(tools, out):
+    path = tools / ".upstream-tools.json"
+    status = json.loads(path.read_text()) if path.is_file() else {"schema": 1, "tools": {}, "notice": "Upstream resolution was not run for this build."}
+    status.pop("checked_at_utc", None)
+    status["wrapper_version"] = CORE_VERSION
+    inventory = out / "tool-versions.json"
+    inventory.write_text(json.dumps(status, indent=2) + "\n")
+    return inventory
 
 
 def package_manifest(name, commands, filename, os_name, description):
@@ -116,20 +144,24 @@ def sign(target, manifest_path, key):
 
 def windows_core(tools, out):
     kit = out / "windows-target-kit.zip"
+    sources = {name: tools / name for name in WINDOWS_FILES}
+    sources.update({p.name: p for p in sorted((HERE / "windows-wrappers").glob("*.ps1"))})
+    sources["tool-versions.json"] = version_inventory(tools, out)
     with zipfile.ZipFile(kit, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        for name in WINDOWS_FILES:
-            source = tools / name
+        for name, source in sources.items():
             if not source.is_file():
                 raise FileNotFoundError(source)
             archive.write(source, name)
-        for source in sorted((HERE / "windows-wrappers").glob("*.ps1")):
-            archive.write(source, source.name)
     resource = out / "windows.rc"
     resource.write_text(f'1 RCDATA "{kit.as_posix()}"\n')
     object_path = out / "windows.res.o"
     call("x86_64-w64-mingw32-windres", str(resource), "-O", "coff", "-o", str(object_path))
     dll = out / "windows-toolbox.dll"
-    call("x86_64-w64-mingw32-gcc", "-std=c11", "-O2", "-shared", "-s", "-o", str(dll), str(HERE / "windows.c"), str(object_path))
+    stage = stage_suffix(CORE_VERSION, sources)
+    sift = stage_suffix(CORE_VERSION, {"sift.exe": tools / "sift.exe"}) if (tools / "sift.exe").is_file() else "1.0.1"
+    call("x86_64-w64-mingw32-gcc", "-std=c11", "-O2", "-shared", "-s",
+         '-DOSCP_CORE_STAGE=L"' + stage + '"', '-DOSCP_SIFT_STAGE=L"' + sift + '"',
+         "-o", str(dll), str(HERE / "windows.c"), str(object_path))
     packages = []
     for name, commands in [("oscp-windows-tools-a", WIN_COMMANDS[:8]),
                            ("oscp-windows-tools-b", WIN_COMMANDS[8:])]:
@@ -140,13 +172,14 @@ def windows_core(tools, out):
 
 def linux_core(tools, out):
     kit = out / "linux-target-kit.tar.gz"
+    sources = {name: tools / "linux-oscp-kit" / name for name in ["linpeas.sh", "lse.sh", "pspy64"]}
+    sources["ligolo-agent"] = tool_source(tools, "ligolo-linux")
+    sources["tool-versions.json"] = version_inventory(tools, out)
     with tarfile.open(kit, "w:gz") as archive:
-        for name in ["linpeas.sh", "lse.sh", "pspy64"]:
-            source = tools / "linux-oscp-kit" / name
+        for name, source in sources.items():
             if not source.is_file():
                 raise FileNotFoundError(source)
             archive.add(source, arcname=name)
-        archive.add(tools / "ligolo-ng-0.9.2-linux" / "agent", arcname="ligolo-agent")
     assembly = out / "kit.S"
     assembly.write_text(
         ".section .rodata\n.global toolkit_start\n.global toolkit_end\n"
@@ -154,7 +187,9 @@ def linux_core(tools, out):
         '.section .note.GNU-stack,"",@progbits\n'
     )
     binary = out / "linux-toolbox.so"
-    call("gcc", "-std=c11", "-O2", "-fPIC", "-shared", "-s", "-o", str(binary), str(HERE / "linux.c"), str(assembly))
+    stage = "/tmp/oscp-linux-tools-" + stage_suffix(CORE_VERSION, sources)
+    call("gcc", "-std=c11", "-O2", "-fPIC", "-shared", "-s", '-DOSCP_CORE_STAGE="' + stage + '"',
+         "-o", str(binary), str(HERE / "linux.c"), str(assembly))
     manifest = package_manifest("oscp-linux-tools", LINUX_COMMANDS, binary.name, "linux", "OSCP target tool")
     return [create_archive(out, "oscp-linpeas", manifest, binary)]
 
@@ -171,8 +206,8 @@ def tools_ui(tools, out):
     command["long_help"] = "Run a tool, then oscp-tool-output. No selection needed. Optional: oscp-tool use NAME pins a run; oscp-tool lists runs."
     choices = sorted({name.removeprefix("oscp-") for name, _ in WIN_COMMANDS[:16] + LINUX_COMMANDS[:4]} | {"sift"})
     command["arguments"] = [
-        {"name": "action", "type": "string", "desc": "list/use/output/path/help", "optional": True,
-         "choices": ["list", "use", "output", "path", "help"]},
+        {"name": "action", "type": "string", "desc": "list/use/output/path/versions/help", "optional": True,
+         "choices": ["list", "use", "output", "path", "versions", "help"]},
         {"name": "tool", "type": "string", "desc": "Name or list ID", "optional": True, "choices": choices},
         {"name": "options", "type": "string", "desc": "Output options", "optional": True,
          "choices": ["--all", "--head", "--tail", "--reset", "--wait", "--path"]},
@@ -197,7 +232,9 @@ def windows_sift(tools, out):
     object_path = out / "sift.res.o"
     call("x86_64-w64-mingw32-windres", str(resource), "-O", "coff", "-o", str(object_path))
     dll = out / "sift-toolbox.dll"
-    call("x86_64-w64-mingw32-gcc", "-std=c11", "-O2", "-shared", "-s", "-DTOOLBOX_SIFT", "-o", str(dll), str(HERE / "windows.c"), str(object_path))
+    stage = stage_suffix(CORE_VERSION, {"sift.exe": source})
+    call("x86_64-w64-mingw32-gcc", "-std=c11", "-O2", "-shared", "-s", "-DTOOLBOX_SIFT",
+         '-DOSCP_SIFT_STAGE=L"' + stage + '"', "-o", str(dll), str(HERE / "windows.c"), str(object_path))
     manifest = package_manifest("oscp-sift", SIFT_COMMANDS, dll.name, "windows", "OSCP target tool")
     return [create_archive(out, "oscp-sift", manifest, dll)]
 
@@ -221,7 +258,9 @@ def upload_only(tools, out):
     with zipfile.ZipFile(kit, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         sources = {name: tools / name for name in WINDOWS_FILES}
         sources.update({name: tools / relative for name, relative in UPLOAD_WINDOWS_EXTRA.items()})
+        sources["ligolo-agent.exe"] = tool_source(tools, "ligolo-windows")
         sources.update({p.name: p for p in sorted((HERE / "windows-wrappers").glob("*.ps1"))})
+        sources["tool-versions.json"] = version_inventory(tools, out)
         for name, source in sources.items():
             if not source.is_file():
                 raise FileNotFoundError(source)
@@ -234,18 +273,20 @@ def upload_only(tools, out):
     call("x86_64-w64-mingw32-windres", str(resource), "-O", "coff", "-o", str(object_path))
     dll = out / "upload-windows.dll"
     call("x86_64-w64-mingw32-gcc", "-std=c11", "-O2", "-shared", "-s", "-DTOOLBOX_UPLOAD",
+         '-DOSCP_UPLOAD_STAGE=L"' + stage_suffix(UPLOAD_VERSION, sources) + '"',
          "-I", str(out), "-o", str(dll), str(HERE / "windows.c"), str(object_path))
 
     kit = out / "upload-linux.tar.gz"
     linux_members = []
     with tarfile.open(kit, "w:gz") as archive:
         sources = {name: tools / "linux-oscp-kit" / name for name in ["linpeas.sh", "lse.sh", "pspy64", "README.md"]}
-        sources["ligolo-agent"] = tools / "ligolo-ng-0.9.2-linux" / "agent"
+        sources["ligolo-agent"] = tool_source(tools, "ligolo-linux")
+        sources["tool-versions.json"] = version_inventory(tools, out)
         for name, source in sources.items():
             if not source.is_file():
                 raise FileNotFoundError(source)
             info = archive.gettarinfo(str(source), arcname=name)
-            info.mode = 0o600 if name == "README.md" else 0o700
+            info.mode = 0o600 if name in ("README.md", "tool-versions.json") else 0o700
             info.uid = info.gid = 0
             info.uname = info.gname = ""
             with source.open("rb") as stream:
@@ -260,6 +301,7 @@ def upload_only(tools, out):
     )
     binary = out / "upload-linux.so"
     call("gcc", "-std=c11", "-O2", "-fPIC", "-shared", "-s", "-DTOOLBOX_UPLOAD",
+         '-DOSCP_UPLOAD_FORMAT="/tmp/oscp-upload-linux-%lu-' + stage_suffix(UPLOAD_VERSION, sources) + '"',
          "-I", str(out), "-o", str(binary), str(HERE / "linux.c"), str(assembly))
     manifest = package_manifest("oscp-upload", [("oscp-upload", "OsCpUpload")], dll.name, "windows",
                                 "Stage all OSCP target tools for the selected session OS without running them")
@@ -279,13 +321,29 @@ def upload_only(tools, out):
 
 
 def main():
+    global CORE_VERSION, UPLOAD_VERSION
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tools", type=Path, default=ROOT / "tools")
     parser.add_argument("--out", type=Path, default=HERE / "dist")
     parser.add_argument("--key", type=Path, help="minisign private key for signed release assets")
     parser.add_argument("--only", choices=["windows", "linux", "sift", "upload", "ui", "all"], default="all")
+    parser.add_argument("--no-update-tools", action="store_true", help="Offline/reproducible build from local inputs; provenance does not claim current upstreams")
+    parser.add_argument("--refresh-upstreams", action="store_true", help="Bypass the six-hour upstream metadata cache")
+    parser.add_argument("--strict-updates", action="store_true", help="Stop when an automatic resolver fails; source-only/local tools remain explicitly retained")
+    parser.add_argument("--version", help="Release semver override for all packages, including uploader")
     args = parser.parse_args()
+    if args.version:
+        import re
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version):
+            parser.error("--version must be MAJOR.MINOR.PATCH")
+        CORE_VERSION = UPLOAD_VERSION = args.version
     args.out.mkdir(parents=True, exist_ok=True)
+    if not args.no_update_tools:
+        from update_tools import OfficialClient, update
+        registry = json.loads((HERE / "upstream-tools.json").read_text())
+        _, failures = update(args.tools.resolve(), registry, OfficialClient(Path.home() / ".cache/oscp-upstreams", refresh=args.refresh_upstreams))
+        if (args.strict_updates or args.key) and failures:
+            raise SystemExit("Automatic updates unavailable: " + ", ".join(failures))
     builders = {"windows": windows_core, "linux": linux_core, "sift": windows_sift, "upload": upload_only, "ui": tools_ui}
     selected = set(builders) if args.only == "all" else {"windows", "linux", "ui"} if args.only == "ui" else {args.only}
     for platform, builder in builders.items():
