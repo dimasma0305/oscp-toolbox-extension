@@ -144,7 +144,7 @@ class Updates(unittest.TestCase):
     def test_every_target_tool_has_an_explicit_update_status(self):
         registry = json.loads((ROOT / "upstream-tools.json").read_text())
         commands = {name for tool in registry["tools"] for name in tool["commands"]}
-        expected = {name for name, _ in build.WIN_COMMANDS[:16] + build.LINUX_COMMANDS[:4] + build.SIFT_COMMANDS[:1]}
+        expected = {name for name, _ in build.WIN_COMMANDS[:16] + build.LINUX_COMMANDS[:-2] + build.SIFT_COMMANDS[:1]}
         self.assertEqual(commands, expected)
 
     def test_input_bundle_and_zip_preservation(self):

@@ -51,7 +51,7 @@ def main():
             path = tools / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"Harmless upload test fixture; not an executable.\n")
-        for name in ["linpeas.sh", "lse.sh", "pspy64", "README.md"]:
+        for name in build.LINUX_FILES + ["README.md"]:
             path = tools / "linux-oscp-kit" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("#!/bin/sh\nprintf EXECUTED > \"$HOME/SHOULD_NOT_EXECUTE\"\n")
@@ -101,6 +101,7 @@ def main():
         assert result.startswith(f"READY linux/amd64 files={len(inventory['linux'])}"), result
         assert f"Path: {stage}\n" in result and "No tools or agents were started" in result
         expected = inventory["linux"]
+        assert {"linux-exploit-suggester.sh", "lse.sh", "syft", "grype"} <= set(expected)
         assert set(p.name for p in stage.iterdir()) == set(expected)
         assert all((stage / name).stat().st_size == length for name, length in expected.items())
         assert stage.stat().st_mode & 0o777 == 0o700

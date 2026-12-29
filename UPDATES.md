@@ -6,6 +6,8 @@
 | --- | --- |
 | winPEAS, winPEAS BAT, linPEAS | peass-ng/PEASS-ng |
 | LSE | diego-treitos/linux-smart-enumeration |
+| LES | The-Z-Labs/linux-exploit-suggester |
+| Syft, Grype (Linux amd64) | anchore/syft, anchore/grype |
 | pspy | DominicBreuker/pspy |
 | Mimikatz | gentilkiwi/mimikatz |
 | GodPotato | BeichenDream/GodPotato |
@@ -38,6 +40,10 @@ The updater preserves the official download in its cache and changes only embedd
 Verified locally using the actual assembly's YAML loader, regex compiler and search method: original 290 rules / 1 JWT failure; compatibility copy 290 / 0 failures, plus synthetic positive/negative JWT checks. The scanner entrypoint was not executed. This verifies this regression, not arbitrary scanner behavior on every target.
 
 ## Scheduled signed releases
+
+LSE uses the released `lse.sh` with bundled CVE checks, not the raw unbundled source script. `lse_review.py` records SHA-256 hashes of the seven individually reviewed version/configuration checks from 4.14nw. Changed/new check bodies are omitted pending review; the output and provenance explicitly list omitted IDs. A missing bundle or no remaining reviewed checks stops the update. Current 4.14nw needs no byte transformation. This review gate does not freeze LSE's other upstream functionality or claim that every general enumeration test is passive.
+
+Syft and Grype use official Linux amd64 release archives with GitHub-provided SHA-256 digests; the extracted binary has its own recorded hash. LES is source-pinned to the latest commit affecting its script. Releases package these artifacts into both the Linux command payload and `oscp-upload`, and `release_inputs.py refresh-zips` refreshes the transferable toolkit ZIP. The Grype DB is not embedded; use Kali to match target SBOMs or explicitly provide a DB on the target.
 
 `.github/workflows/upstream-release.yml` runs daily or on demand. It verifies a previous signed, whitelisted build-input bundle, resolves upstreams, compares content fingerprints, runs harmless fixture and Windows regex tests, builds/signs new packages, then publishes only after tests. No release is created when input bytes are unchanged unless forced. The input bundle excludes cache, backups, keys and challenge data.
 

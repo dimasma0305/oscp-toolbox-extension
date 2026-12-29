@@ -74,6 +74,7 @@ jobs:
           python3 tests/test_stage_identity.py
           python3 tests/test_linux_status.py
           python3 tests/test_completion.py
+          python3 tests/test_scanners.py
           python3 tests/test_upload.py --keep-build /tmp/fixtures/upload
           python3 tests/test_tool_ui.py --keep-build /tmp/fixtures/ui
       - name: Build and sign release packages

@@ -49,7 +49,7 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         for filename in build.WINDOWS_FILES:
             p = tools / filename; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b"Fixture only.\n")
-        for filename in ["linpeas.sh", "lse.sh", "pspy64"]:
+        for filename in build.LINUX_FILES:
             p = tools / "linux-oscp-kit" / filename; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b"#!/bin/sh\necho fixture\n")
         p = tools / "ligolo-ng-0.9.2-linux" / "agent"; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b"Fixture only.\n")
         build.windows_core(tools, out); build.linux_core(tools, out); build.tools_ui(tools, out)

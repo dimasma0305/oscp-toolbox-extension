@@ -47,12 +47,16 @@ LINUX_COMMANDS = [
     ("oscp-lse", "OsCpLSE"),
     ("oscp-pspy", "OsCpPspy"),
     ("oscp-ligolo-agent", "OsCpLinuxLigolo"),
+    ("oscp-les", "OsCpLES"),
+    ("oscp-syft", "OsCpSyft"),
+    ("oscp-grype", "OsCpGrype"),
     ("oscp-linux-output", "OsCpLinuxOutput"),
     ("oscp-linux-status", "OsCpLinuxStatus"),
 ]
 SIFT_COMMANDS = [("oscp-sift", "OsCpSift"), ("oscp-sift-output", "OsCpSiftOutput"), ("oscp-sift-status", "OsCpSiftStatus")]
-CORE_VERSION = "1.3.1"
-UPLOAD_VERSION = "1.3.1"
+CORE_VERSION = "1.4.0"
+UPLOAD_VERSION = "1.4.0"
+LINUX_FILES = ["linpeas.sh", "lse.sh", "pspy64", "linux-exploit-suggester.sh", "syft", "grype"]
 UPLOAD_WINDOWS_EXTRA = {
     "sift.exe": "sift.exe",
     "ligolo-agent.exe": "ligolo-ng-0.9.2/agent.exe",
@@ -112,8 +116,12 @@ def package_manifest(name, commands, filename, os_name, description):
 
 def create_archive(out, base, manifest, binary):
     for command in manifest["commands"]:
-        if command["command_name"] in ("oscp-winpeas", "oscp-winpeas-bat", "oscp-linpeas", "oscp-lse"):
+        if command["command_name"] in ("oscp-linpeas", "oscp-lse", "oscp-les", "oscp-syft", "oscp-grype"):
             command["help"] = "Start or follow scan"
+        if command["command_name"] == "oscp-syft":
+            command["help"] = "Inventory packages; default: / to saved SBOM and table"
+        if command["command_name"] == "oscp-grype":
+            command["help"] = "Match SBOM against vulnerability DB; prefer local Kali"
         if command["command_name"].endswith("-output"):
             command["help"] = "Read selected/latest tool log with paging options"
             command["long_help"] = "Latest log. Options: all, tail N, head N, wait S, reset, path, list, TOOL."
@@ -130,6 +138,7 @@ def create_archive(out, base, manifest, binary):
         for item in binaries:
             archive.add(item, arcname=item.name)
         archive.add(HERE / "THIRD_PARTY.md", arcname="THIRD_PARTY.md")
+        archive.add(HERE / "licenses", arcname="licenses")
     return target, manifest_path
 
 
@@ -172,7 +181,7 @@ def windows_core(tools, out):
 
 def linux_core(tools, out):
     kit = out / "linux-target-kit.tar.gz"
-    sources = {name: tools / "linux-oscp-kit" / name for name in ["linpeas.sh", "lse.sh", "pspy64"]}
+    sources = {name: tools / "linux-oscp-kit" / name for name in LINUX_FILES}
     sources["ligolo-agent"] = tool_source(tools, "ligolo-linux")
     sources["tool-versions.json"] = version_inventory(tools, out)
     with tarfile.open(kit, "w:gz") as archive:
@@ -204,7 +213,7 @@ def tools_ui(tools, out):
         command["files"].append({"os": "linux", "arch": "amd64", "path": binaries[1].name})
     command = manifest["commands"][0]
     command["long_help"] = "Run a tool, then oscp-tool-output. No selection needed. Optional: oscp-tool use NAME pins a run; oscp-tool lists runs."
-    choices = sorted({name.removeprefix("oscp-") for name, _ in WIN_COMMANDS[:16] + LINUX_COMMANDS[:4]} | {"sift"})
+    choices = sorted({name.removeprefix("oscp-") for name, _ in WIN_COMMANDS[:16] + LINUX_COMMANDS[:-2]} | {"sift"})
     command["arguments"] = [
         {"name": "action", "type": "string", "desc": "list/use/output/path/versions/help", "optional": True,
          "choices": ["list", "use", "output", "path", "versions", "help"]},
@@ -279,7 +288,7 @@ def upload_only(tools, out):
     kit = out / "upload-linux.tar.gz"
     linux_members = []
     with tarfile.open(kit, "w:gz") as archive:
-        sources = {name: tools / "linux-oscp-kit" / name for name in ["linpeas.sh", "lse.sh", "pspy64", "README.md"]}
+        sources = {name: tools / "linux-oscp-kit" / name for name in LINUX_FILES + ["README.md"]}
         sources["ligolo-agent"] = tool_source(tools, "ligolo-linux")
         sources["tool-versions.json"] = version_inventory(tools, out)
         for name, source in sources.items():

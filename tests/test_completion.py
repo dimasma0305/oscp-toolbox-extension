@@ -30,7 +30,7 @@ if [ "$1" = signal ]; then kill -TERM $$; fi
 printf 'fixture-complete\\n'
 if [ "$1" = fail ]; then exit 7; fi
 """
-        for name in ("linpeas.sh", "lse.sh", "pspy64", "ligolo-agent"):
+        for name in ("linpeas.sh", "lse.sh", "pspy64", "ligolo-agent", "linux-exploit-suggester.sh", "syft", "grype"):
             path = stage / name
             path.write_text(fixture)
             path.chmod(0o700)
@@ -48,7 +48,9 @@ if [ "$1" = fail ]; then exit 7; fi
         library = ctypes.CDLL(str(work / "normal.so"))
         short = ctypes.CDLL(str(work / "timeout.so"))
         for command, argument in (("OsCpLinPEAS", '"hello world"'), ("OsCpLSE", ""),
-                                  ("OsCpPspy", ""), ("OsCpLinuxLigolo", "127.0.0.1:1")):
+                                  ("OsCpPspy", ""), ("OsCpLinuxLigolo", "127.0.0.1:1"),
+                                  ("OsCpLES", '"hello world"'), ("OsCpSyft", '"hello world"'),
+                                  ("OsCpGrype", '"hello world"')):
             # Even the agent-shaped fixture is a local printf-only shell script.
             result = ui.invoke(library, argument, command)
             assert all(x in result for x in ("fixture-complete", "fixture-stderr", "exited with code 0", "Log:")), result
@@ -56,6 +58,14 @@ if [ "$1" = fail ]; then exit 7; fi
                 assert "argument=hello world" in result, result
         result = ui.invoke(library, "fail", "OsCpLSE")
         assert "exited with code 7" in result and "fixture-complete" in result, result
+        assert "Grype needs an SBOM" in ui.invoke(library, "", "OsCpGrype")
+        assert "argument=dir:/" in ui.invoke(library, "", "OsCpSyft")
+        for command in ("OsCpLES", "OsCpSyft", "OsCpGrype"):
+            result = ui.invoke(short, "slow", command)
+            assert "Scan still running" in result and "fixture-start" in result, result
+            result = ui.invoke(short, "slow", command)
+            assert "Existing scan still running" in result, result
+            time.sleep(1)
         result = ui.invoke(library, "empty", "OsCpLSE")
         assert "No output was produced" in result and "exited with code 0" in result, result
         result = ui.invoke(library, "signal", "OsCpLSE")
@@ -76,7 +86,7 @@ if [ "$1" = fail ]; then exit 7; fi
         (stage / "pspy64").unlink()
         result = ui.invoke(library, "", "OsCpPspy")
         assert "exited with code 127" in result and "Tool execution failed" in result, result
-        print("PASS: all four Linux tool exports return one direct callback; stdout/stderr, arguments, exits, signal, empty output, launch failure and bounded wait/recovery")
+        print("PASS: all seven Linux tool exports: stdout/stderr, quoted arguments, defaults, exits, signals, empty output, launch failure, bounded wait and duplicate prevention")
 
 
 if __name__ == "__main__":

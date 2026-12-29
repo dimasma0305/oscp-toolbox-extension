@@ -28,7 +28,7 @@ Arguments after `--` belong to the tool. Commands return decoded stdout/stderr a
 
 | Tool | Maximum completion wait |
 | --- | --- |
-| WinPEAS EXE/BAT, linPEAS, LSE | 20 seconds, then returns current output while the detached scan and log continue |
+| WinPEAS EXE/BAT, linPEAS, LSE, LES, Syft, Grype | 20 seconds, then returns current output while the detached scan and log continue |
 | Other short tools, including SharpDPAPI, Rubeus, Snaffler, Sift | 30 seconds; use `--timeout 120` |
 | Ncat, ConPty, Powercat, pspy, Linux agent adapter | 1.5 seconds; then startup output and retained process log |
 
@@ -43,6 +43,35 @@ oscp-tool use winpeas
 ```
 
 `oscp-tool` also provides ordinary positional actions and completion choices. Command registration and TAB display follow the installed stock Sliver version.
+
+## Linux CVE reports and package inventory
+
+**Sliver console, selected Linux amd64 session:**
+
+```text
+oscp-les --timeout 300
+oscp-lse --timeout 300 -- -i -p 0 -l 2 -s cve
+oscp-syft --timeout 300 -- dir:/ -o syft-json=/tmp/oscp-sbom.json -o syft-table
+oscp-tool-output syft all
+download /tmp/oscp-sbom.json ./output/host-sbom.json
+```
+
+Repeat a scanner command while it is active to follow the same run. Arguments on a follow call do not start another scan; wait for completion before changing the scan. Plain `oscp-syft` scans `/`, saves `sbom.json` in its printed stage directory and prints a table. For large filesystems choose a smaller `dir:/PATH`. Only readable files are inventoried. The initial extension transfer now includes two substantial binaries; allow `--timeout 300` for transfer/staging even though the execution wait is bounded.
+
+**Local Kali**, use the same official Grype binary from the toolkit:
+
+```sh
+/home/kali/OSCP/tools/linux-oscp-kit/grype db update
+/home/kali/OSCP/tools/linux-oscp-kit/grype sbom:output/host-sbom.json -o json > output/host-grype.json
+/home/kali/OSCP/tools/linux-oscp-kit/grype sbom:output/host-sbom.json -o table > output/host-grype.txt
+cat output/host-grype.txt
+```
+
+This keeps the vulnerability database on Kali. `oscp-grype -- sbom:/tmp/oscp-sbom.json` is also available **on the target**, but needs network access to obtain its DB or a DB previously imported with `oscp-grype -- db import /PATH/DB.tar.zst`. With no arguments it prints guidance and does not download a DB or scan the target. `GRYPE_DB_AUTO_UPDATE=false` supports offline use only when a usable DB already exists. SBOM/report paths belong to whichever host runs the command. Target stdout/stderr are retained in the tool log; explicit output files are separate and must be downloaded normally.
+
+LES uses Bash and reports candidates by default; no fetch flags are added and no suggested exploit is run. LSE comes from the official bundled release. Its seven reviewed CVE checks query versions/package metadata and, for PwnKit, the SUID mode. New or changed check bodies are omitted pending review, listed in provenance and at runtime. The upstream development check for CVE-2026-31431 actively exploits a bug and is not included in this enumeration package. General LSE tests can invoke system utilities and create temporary files; this is not a claim that the whole script is passive. Defaults use noninteractive mode and disable its process-monitor delay.
+
+Scanner findings are candidates, not proof of exploitability: verify distro backports, package identity, required configuration and privileges. These integrations do not establish exam permission.
 
 ## Upload without running tools
 
@@ -67,7 +96,7 @@ Changed bytes, including same-size updates, produce a new directory. Prior files
 
 Builds automatically resolve compatible official releases or source revisions with a six-hour metadata cache. Asset hashes are verified where supplied; exact versions, URLs, upstream/local hashes and transformations are recorded. `oscp-tool versions` displays the packaged inventory after staging.
 
-Fifteen entries update automatically. Rubeus, SharpDPAPI, SharpGPOAbuse, Windows Ncat and Sift currently retain their local binaries with explicit limitations; the formatting helper is local source. They are not advertised as latest. See [UPDATES.md](UPDATES.md).
+Eighteen entries update automatically. Rubeus, SharpDPAPI, SharpGPOAbuse, Windows Ncat and Sift currently retain their local binaries with explicit limitations; the formatting helper is local source. They are not advertised as latest. See [UPDATES.md](UPDATES.md).
 
 The daily release workflow checks for changed upstream input bytes and publishes a signed release after tests. It needs the repository signing secret and a previous signed input bundle. Until the secret is configured, unattended publishing stops explicitly. It never modifies live sessions or hot-updates loaded extensions.
 

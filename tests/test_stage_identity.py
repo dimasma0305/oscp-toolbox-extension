@@ -21,7 +21,7 @@ def main():
         tools = work / "tools"
         kit = tools / "linux-oscp-kit"
         kit.mkdir(parents=True)
-        for name in ("linpeas.sh", "lse.sh", "pspy64"):
+        for name in build.LINUX_FILES:
             (kit / name).write_text("#!/bin/sh\necho VERSION_A\n")
         agent = tools / "ligolo-ng-0.9.2-linux/agent"
         agent.parent.mkdir()

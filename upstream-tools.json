@@ -56,12 +56,24 @@
       "commands": [
         "oscp-lse"
       ],
-      "kind": "file",
+      "kind": "release",
       "repo": "diego-treitos/linux-smart-enumeration",
-      "path": "lse.sh",
-      "targets": [
-        "linux-oscp-kit/lse.sh"
+      "assets": [
+        {"pattern": "^lse\\.sh$", "targets": ["linux-oscp-kit/lse.sh"], "transform": "lse-reviewed-cves"}
       ]
+    },
+    {
+      "id": "les", "commands": ["oscp-les"], "kind": "file",
+      "repo": "The-Z-Labs/linux-exploit-suggester", "path": "linux-exploit-suggester.sh",
+      "targets": ["linux-oscp-kit/linux-exploit-suggester.sh", "linux-exploit-suggester.sh"]
+    },
+    {
+      "id": "syft", "commands": ["oscp-syft"], "kind": "release", "repo": "anchore/syft",
+      "assets": [{"pattern": "^syft_[0-9.]+_linux_amd64\\.tar\\.gz$", "member": "syft", "targets": ["linux-oscp-kit/syft"]}]
+    },
+    {
+      "id": "grype", "commands": ["oscp-grype"], "kind": "release", "repo": "anchore/grype",
+      "assets": [{"pattern": "^grype_[0-9.]+_linux_amd64\\.tar\\.gz$", "member": "grype", "targets": ["linux-oscp-kit/grype"]}]
     },
     {
       "id": "pspy",

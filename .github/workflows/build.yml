@@ -26,7 +26,7 @@ jobs:
               path = root / name
               path.parent.mkdir(parents=True, exist_ok=True)
               path.write_bytes(b'MZ dummy build input\n')
-          for name in ['linpeas.sh', 'lse.sh', 'pspy64', 'README.md']:
+          for name in build.LINUX_FILES + ['README.md']:
               path = root / 'linux-oscp-kit' / name
               path.parent.mkdir(parents=True, exist_ok=True)
               path.write_bytes(b'#!/bin/sh\necho build-check\n')
@@ -55,7 +55,9 @@ jobs:
           python3 tests/test_updates.py
           python3 tests/test_stage_identity.py
       - name: Verify direct completion output with harmless children
-        run: python3 tests/test_completion.py
+        run: |
+          python3 tests/test_completion.py
+          python3 tests/test_scanners.py
       - name: Verify upload-only packaging and Linux staging
         run: python3 tests/test_upload.py --keep-build /tmp/oscp-upload-fixtures
       - name: Verify native tool UI and text decoding

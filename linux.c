@@ -50,6 +50,9 @@ static const struct tool tools[] = {
     {"oscp-lse", "lse.sh", 1, 0},
     {"oscp-pspy", "pspy64", 0, 0},
     {"oscp-ligolo-agent", "ligolo-agent", 0, 1},
+    {"oscp-les", "linux-exploit-suggester.sh", 2, 0},
+    {"oscp-syft", "syft", 0, 0},
+    {"oscp-grype", "grype", 0, 0},
 };
 
 static int emit(sliver_output cb, const char *message) {
@@ -140,6 +143,8 @@ static int ensure_staged(sliver_output cb) {
     char binary[256];
     if (join(binary, sizeof(binary), "pspy64")) chmod(binary, 0700);
     if (join(binary, sizeof(binary), "ligolo-agent")) chmod(binary, 0700);
+    if (join(binary, sizeof(binary), "syft")) chmod(binary, 0700);
+    if (join(binary, sizeof(binary), "grype")) chmod(binary, 0700);
 #ifdef TOOLBOX_UPLOAD
     if (!upload_complete()) return emit(cb, "ERROR: toolkit inventory incomplete after extraction\n");
     unlink(archive);
@@ -217,7 +222,7 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
     /* A long scanner may outlive Sliver's default 60-second extension RPC.
      * Re-running the same command while it is active follows that process
      * instead of launching a duplicate scan. */
-    if (tools[index].shell) {
+    if (tools[index].shell || index >= 4) {
         char state_name[100], state_path[256], state = 0;
         long recorded_pid = 0; unsigned long long recorded_start = 0, current_start = 0;
         snprintf(state_name, sizeof(state_name), "%s.state", tools[index].name);
@@ -249,6 +254,16 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
         }
     }
 
+    if (!size && index == 1) { strcpy(input, "-i -p 0"); size = strlen(input); }
+    if (!size && index == 5) {
+        snprintf(input, sizeof(input), "dir:/ -o syft-json=%s/sbom.json -o syft-table", stage_dir);
+        size = strlen(input);
+    }
+    if (!size && index == 6) {
+        return emit(cb, "Grype needs an SBOM: oscp-grype -- sbom:/absolute/path/sbom.json\n"
+            "Recommended: download Syft's SBOM and run grype sbom:FILE on Kali.\n"
+            "Target Grype requires a vulnerability DB (network access or an imported DB).\n");
+    }
     wordexp_t parsed = {0};
     if (!tools[index].ligolo && size && wordexp(input, &parsed, WRDE_NOCMD) != 0)
         return emit(cb, "ERROR: invalid tool arguments\n");
@@ -270,7 +285,8 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
             char **argv = (char **)calloc(extra + 4, sizeof(char *));
             if (!argv) _exit(125);
             size_t at = 0;
-            if (tools[index].shell) argv[at++] = "/bin/sh";
+            if (index == 5) setenv("SYFT_CHECK_FOR_APP_UPDATE", "false", 1);
+            if (tools[index].shell) argv[at++] = tools[index].shell == 2 ? "/bin/bash" : "/bin/sh";
             argv[at++] = binary;
             for (size_t i = 0; i < extra; i++) argv[at++] = parsed.we_wordv[i];
             argv[at] = NULL;
@@ -289,7 +305,7 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
         if (record) { fprintf(record, "%ld %llu\n", (long)pid, start); fclose(record); }
     }
     ui_started(index);
-    unsigned wait_ms = tools[index].shell ? OSCP_SCAN_WAIT_MS :
+    unsigned wait_ms = (tools[index].shell || index >= 4) ? OSCP_SCAN_WAIT_MS :
         tools[index].ligolo || !strcmp(tools[index].name, "oscp-pspy") ? OSCP_BACKGROUND_WAIT_MS : OSCP_TOOL_WAIT_MS;
     struct timespec started, now;
     int clock_ok = clock_gettime(CLOCK_MONOTONIC, &started) == 0;
@@ -384,6 +400,9 @@ EXPORT_TOOL(OsCpLinPEAS, 0)
 EXPORT_TOOL(OsCpLSE, 1)
 EXPORT_TOOL(OsCpPspy, 2)
 EXPORT_TOOL(OsCpLinuxLigolo, 3)
+EXPORT_TOOL(OsCpLES, 4)
+EXPORT_TOOL(OsCpSyft, 5)
+EXPORT_TOOL(OsCpGrype, 6)
 __attribute__((visibility("default"))) int OsCpLinuxOutput(char *a, uint32_t s, sliver_output c) { return output_tool(a,s,c); }
 __attribute__((visibility("default"))) int OsCpLinuxStatus(char *a, uint32_t s, sliver_output c) { return status_tool(a,s,c); }
 

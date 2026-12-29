@@ -22,6 +22,7 @@ import urllib.request
 import zipfile
 
 from managed_resources import winpeas_regex_compatibility
+from lse_review import reviewed_cves
 
 ROOT = Path(__file__).resolve().parent
 MAX_DOWNLOAD = 256 * 1024 * 1024
@@ -167,6 +168,8 @@ def resolve(tool, client):
             meta["member"] = definition["member"]
         if definition.get("transform") == "winpeas-regex":
             data, meta["compatibility"] = winpeas_regex_compatibility(data)
+        elif definition.get("transform") == "lse-reviewed-cves":
+            data, meta["cve_review"] = reviewed_cves(data)
         files.append((definition["targets"], data, meta))
     return release["tag_name"], files
 

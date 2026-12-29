@@ -18,7 +18,7 @@ MAX_INPUT = 128 * 1024 * 1024
 def sources(tools):
     files = {name: tools / name for name in build.WINDOWS_FILES}
     files["sift.exe"] = tools / "sift.exe"
-    for name in ("linpeas.sh", "lse.sh", "pspy64", "README.md"):
+    for name in build.LINUX_FILES + ["README.md"]:
         files["linux-oscp-kit/" + name] = tools / "linux-oscp-kit" / name
     files["upstream/ligolo/windows/agent.exe"] = build.tool_source(tools, "ligolo-windows")
     files["upstream/ligolo/linux/agent"] = build.tool_source(tools, "ligolo-linux")
@@ -94,7 +94,7 @@ def refresh_zips(tools, backups):
     reports = []
     for name, replacements in (
         ("windows-oscp-kit.zip", {n: tools / n for n in build.WINDOWS_FILES}),
-        ("linux-oscp-kit.zip", {n: tools / "linux-oscp-kit" / n for n in ("linpeas.sh", "lse.sh", "pspy64", "README.md")}),
+        ("linux-oscp-kit.zip", {n: tools / "linux-oscp-kit" / n for n in build.LINUX_FILES + ["README.md"]}),
     ):
         target = tools / name
         original = target.read_bytes()
@@ -111,11 +111,14 @@ def refresh_zips(tools, backups):
                 if entry.filename in replacements:
                     new.writestr(entry, content(replacements[entry.filename]))
                 elif entry.filename != "tool-versions.json":
-                    new.writestr(entry, old.read(entry))
+                    if not entry.filename.startswith("toolkit-licenses/"):
+                        new.writestr(entry, old.read(entry))
             for member, path in replacements.items():
                 if member not in seen:
                     new.writestr(member, content(path))
             new.writestr("tool-versions.json", inventory)
+            for license_file in sorted((build.HERE / "licenses").glob("*.txt")):
+                new.writestr("toolkit-licenses/" + license_file.name, license_file.read_bytes())
         atomic_write(target, output.getvalue())
         with zipfile.ZipFile(target) as archive:
             for member, path in replacements.items():
