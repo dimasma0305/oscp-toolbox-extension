@@ -48,7 +48,7 @@ def main():
         listing = invoke(library, "OsCpLinuxStatus", b"--all")
         assert all(name in listing for name in ("linpeas", "lse", "pspy", "ligolo-agent"))
         partial = invoke(library, "OsCpLinPEAS")
-        assert "Wait limit reached" in partial and "Log:" in partial, partial
+        assert "Scan still running" in partial and "Log:" in partial, partial
         assert "RUNNING" in invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")
         time.sleep(2.5)
         result = invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")

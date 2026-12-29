@@ -297,7 +297,7 @@ __declspec(dllexport) int __stdcall OsCpUpload(char *args, uint32_t size, sliver
 static void ui_started(size_t index);
 static int completed_tool(size_t index, const char *result, sliver_output cb);
 #ifndef OSCP_WINPEAS_WAIT_MS
-#define OSCP_WINPEAS_WAIT_MS 600000
+#define OSCP_WINPEAS_WAIT_MS 20000
 #endif
 #ifndef OSCP_TOOL_WAIT_MS
 #define OSCP_TOOL_WAIT_MS 30000
@@ -411,7 +411,7 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
         if (wait == WAIT_OBJECT_0 && GetExitCodeProcess(process.hProcess, &exit_code))
             snprintf(result, sizeof(result), "Process exited with code %lu", (unsigned long)exit_code);
         else if (wait == WAIT_TIMEOUT)
-            snprintf(result, sizeof(result), "Wait limit reached; scan still running. Partial output below; full log retained.");
+            snprintf(result, sizeof(result), "Scan still running; showing current output. Run oscp-tool-output to follow it; full log retained.");
         else
             snprintf(result, sizeof(result), "Cannot confirm process completion (Windows error %lu). Log retained.", (unsigned long)GetLastError());
         CloseHandle(process.hProcess);

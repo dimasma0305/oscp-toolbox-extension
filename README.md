@@ -18,9 +18,9 @@ Reopen the client after updating so it loads the new extensions. An already-load
 **Sliver console, selected session:**
 
 ```text
-oscp-winpeas --timeout 900
+oscp-winpeas
 oscp-sharpdpapi --timeout 120 -- credentials /password:EXAMPLE_PASSWORD
-oscp-linpeas --timeout 900
+oscp-linpeas
 oscp-tool versions
 ```
 
@@ -28,11 +28,11 @@ Arguments after `--` belong to the tool. Commands return decoded stdout/stderr a
 
 | Tool | Maximum completion wait |
 | --- | --- |
-| WinPEAS EXE/BAT, linPEAS, LSE | 600 seconds; use `--timeout 900` |
+| WinPEAS EXE/BAT, linPEAS, LSE | 20 seconds, then returns current output while the detached scan and log continue |
 | Other short tools, including SharpDPAPI, Rubeus, Snaffler, Sift | 30 seconds; use `--timeout 120` |
 | Ncat, ConPty, Powercat, pspy, Linux agent adapter | 1.5 seconds; then startup output and retained process log |
 
-Sliver's timeout includes transfer and staging. A client timeout does not terminate the child process. Timeout zero is not an infinite cancellable run. Stock extension callbacks provide no Ctrl+C cancellation channel.
+Sliver's timeout includes transfer and staging. Long scanners deliberately return before stock Sliver's 60-second default RPC deadline. Run `oscp-linpeas` again while LinPEAS is active to follow the same process instead of starting a duplicate. A client timeout does not terminate the child process. Timeout zero is not an infinite cancellable run. Stock extension callbacks provide no Ctrl+C cancellation channel.
 
 For incomplete or old runs:
 

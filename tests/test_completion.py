@@ -43,7 +43,7 @@ if [ "$1" = fail ]; then exit 7; fi
             out = work / (name + ".so")
             subprocess.run(["gcc", "-std=c11", "-shared", "-fPIC", "-I", str(ROOT),
                             f"-DOSCP_SCAN_WAIT_MS={timeout}", f"-DOSCP_TOOL_WAIT_MS={timeout}",
-                            f"-DOSCP_BACKGROUND_WAIT_MS={timeout}", "-o", str(out),
+                            f"-DOSCP_FOLLOW_WAIT_MS={timeout}", f"-DOSCP_BACKGROUND_WAIT_MS={timeout}", "-o", str(out),
                             str(source), str(assembly)], check=True)
         library = ctypes.CDLL(str(work / "normal.so"))
         short = ctypes.CDLL(str(work / "timeout.so"))
@@ -62,8 +62,10 @@ if [ "$1" = fail ]; then exit 7; fi
         assert "terminated by signal 15" in result and "fixture-start" in result, result
         started = time.monotonic()
         result = ui.invoke(short, "slow", "OsCpLinPEAS")
-        assert "Wait limit reached" in result and "Partial output" in result and "fixture-start" in result, result
+        assert "Scan still running" in result and "same command again" in result and "fixture-start" in result, result
         assert time.monotonic() - started < 0.6
+        followed = ui.invoke(short, "", "OsCpLinPEAS")
+        assert "Existing scan still running" in followed and "fixture-start" in followed, followed
         time.sleep(1)
         result = ui.invoke(short, "linpeas all", "OsCpLinuxOutput")
         assert "fixture-complete" in result, result

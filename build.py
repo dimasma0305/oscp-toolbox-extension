@@ -51,8 +51,8 @@ LINUX_COMMANDS = [
     ("oscp-linux-status", "OsCpLinuxStatus"),
 ]
 SIFT_COMMANDS = [("oscp-sift", "OsCpSift"), ("oscp-sift-output", "OsCpSiftOutput"), ("oscp-sift-status", "OsCpSiftStatus")]
-CORE_VERSION = "1.3.0"
-UPLOAD_VERSION = "1.3.0"
+CORE_VERSION = "1.3.1"
+UPLOAD_VERSION = "1.3.1"
 UPLOAD_WINDOWS_EXTRA = {
     "sift.exe": "sift.exe",
     "ligolo-agent.exe": "ligolo-ng-0.9.2/agent.exe",
@@ -112,8 +112,8 @@ def package_manifest(name, commands, filename, os_name, description):
 
 def create_archive(out, base, manifest, binary):
     for command in manifest["commands"]:
-        if command["command_name"] in ("oscp-winpeas", "oscp-winpeas-bat"):
-            command["help"] = "Run and print output; use --timeout 900"
+        if command["command_name"] in ("oscp-winpeas", "oscp-winpeas-bat", "oscp-linpeas", "oscp-lse"):
+            command["help"] = "Start or follow scan"
         if command["command_name"].endswith("-output"):
             command["help"] = "Read selected/latest tool log with paging options"
             command["long_help"] = "Latest log. Options: all, tail N, head N, wait S, reset, path, list, TOOL."

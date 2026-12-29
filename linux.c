@@ -194,7 +194,10 @@ static int completed_tool(size_t index, const char *result, sliver_output cb);
 #define OSCP_TOOL_WAIT_MS 30000
 #endif
 #ifndef OSCP_SCAN_WAIT_MS
-#define OSCP_SCAN_WAIT_MS 600000
+#define OSCP_SCAN_WAIT_MS 20000
+#endif
+#ifndef OSCP_FOLLOW_WAIT_MS
+#define OSCP_FOLLOW_WAIT_MS 15000
 #endif
 #ifndef OSCP_BACKGROUND_WAIT_MS
 #define OSCP_BACKGROUND_WAIT_MS 1500
@@ -210,6 +213,41 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
     if (!join(binary, sizeof(binary), tools[index].file)) return emit(cb, "ERROR: tool path too long\n");
     snprintf(log_name, sizeof(log_name), "%s.log", tools[index].name);
     if (!join(log_path, sizeof(log_path), log_name)) return emit(cb, "ERROR: log path too long\n");
+
+    /* A long scanner may outlive Sliver's default 60-second extension RPC.
+     * Re-running the same command while it is active follows that process
+     * instead of launching a duplicate scan. */
+    if (tools[index].shell) {
+        char state_name[100], state_path[256], state = 0;
+        long recorded_pid = 0; unsigned long long recorded_start = 0, current_start = 0;
+        snprintf(state_name, sizeof(state_name), "%s.state", tools[index].name);
+        FILE *record = join(state_path, sizeof(state_path), state_name) ? fopen(state_path, "r") : NULL;
+        int tracked = record && fscanf(record, "%ld %llu", &recorded_pid, &recorded_start) == 2;
+        if (record) fclose(record);
+        if (tracked && recorded_pid > 0 &&
+            process_info((pid_t)recorded_pid, &current_start, &state) &&
+            recorded_start && current_start == recorded_start && state != 'Z' && state != 'X') {
+            struct timespec started, now;
+            int clock_ok = clock_gettime(CLOCK_MONOTONIC, &started) == 0;
+            int running = 1;
+            for (;;) {
+                if (!process_info((pid_t)recorded_pid, &current_start, &state) ||
+                    current_start != recorded_start || state == 'Z' || state == 'X') {
+                    running = 0;
+                    break;
+                }
+                if (!clock_ok || clock_gettime(CLOCK_MONOTONIC, &now) < 0 ||
+                    (now.tv_sec - started.tv_sec) * 1000LL +
+                    (now.tv_nsec - started.tv_nsec) / 1000000LL >= OSCP_FOLLOW_WAIT_MS)
+                    break;
+                usleep(20000);
+            }
+            ui_started(index);
+            return completed_tool(index,
+                running ? "Existing scan still running; showing current output. Run the same command again to follow it."
+                        : "Existing scan finished; showing captured output.", cb);
+        }
+    }
 
     wordexp_t parsed = {0};
     if (!tools[index].ligolo && size && wordexp(input, &parsed, WRDE_NOCMD) != 0)
@@ -274,7 +312,7 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
         }
         if (!clock_ok || clock_gettime(CLOCK_MONOTONIC, &now) < 0 ||
             (now.tv_sec - started.tv_sec) * 1000LL + (now.tv_nsec - started.tv_nsec) / 1000000LL >= wait_ms) {
-            snprintf(result, sizeof(result), "Wait limit reached; process still running. Partial output below; full log retained.");
+            snprintf(result, sizeof(result), "Scan still running; showing current output. Run the same command again to follow it; full log retained.");
             break;
         }
         usleep(20000);
