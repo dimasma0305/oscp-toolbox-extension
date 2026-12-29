@@ -97,14 +97,47 @@ static unsigned ui_unit(const unsigned char *p, int encoding) {
     return encoding == 1 ? (unsigned)p[0] | ((unsigned)p[1] << 8) : ((unsigned)p[0] << 8) | p[1];
 }
 
+static unsigned ui_invalid_byte(unsigned char c, int winpeas) {
+#ifdef _WIN32
+    if (winpeas && c >= 128) {
+        wchar_t wide;
+        if (MultiByteToWideChar(437, 0, (const char *)&c, 1, &wide, 1) == 1) return (unsigned)wide;
+    }
+#else
+    (void)c; (void)winpeas;
+#endif
+    return 0xfffd;
+}
+
+static int ui_invalid_utf8(const unsigned char *raw, size_t n, int more) {
+    for (size_t at = 0; at < n;) {
+        unsigned c = raw[at];
+        if (c < 128) { at++; continue; }
+        size_t count = c >= 194 && c <= 223 ? 2 : c >= 224 && c <= 239 ? 3 : c >= 240 && c <= 244 ? 4 : 0;
+        if (!count) return 1;
+        if (n - at < count) return more ? 0 : 1;
+        unsigned code = c & (count == 2 ? 31 : count == 3 ? 15 : 7);
+        for (size_t j = 1; j < count; j++) {
+            if ((raw[at+j] & 192) != 128) return 1;
+            code = (code << 6) | (raw[at+j] & 63);
+        }
+        if ((count == 2 && code < 128) || (count == 3 && code < 2048) ||
+            (count == 4 && code < 65536) || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return 1;
+        at += count;
+    }
+    return 0;
+}
+
 /* Return bytes consumed separately from rendered length, preserving split characters. */
-static char *ui_decode(const unsigned char *raw, size_t n, int encoding, int first,
+static char *ui_decode(const unsigned char *raw, size_t n, int encoding, int winpeas, int oem, int first,
                        int more, size_t *consumed) {
     char *text = malloc(n * 4 + 8); if (!text) return NULL;
     size_t at = 0, used = 0;
     if (first && encoding && n >= 2 && ui_unit(raw, encoding) == 0xfeff) at = 2;
     if (first && !encoding && n >= 3 && !memcmp(raw, "\xef\xbb\xbf", 3)) at = 3;
     while (at < n) {
+        /* WinPEAS writes NUL-filled progress gaps to redirected stdout. Keep the raw log unchanged. */
+        if (winpeas && !encoding && raw[at] == 0) { at++; continue; }
         unsigned code; size_t count;
         if (encoding) {
             if (n - at < 2) { if (more) break; code = 0xfffd; count = 1; }
@@ -119,18 +152,32 @@ static char *ui_decode(const unsigned char *raw, size_t n, int encoding, int fir
             }
         } else {
             unsigned c = raw[at]; count = c < 128 ? 1 : c >= 194 && c <= 223 ? 2 : c <= 239 && c >= 224 ? 3 : c >= 240 && c <= 244 ? 4 : 1;
-            code = count == 1 ? (c < 128 ? c : 0xfffd) : c & (count == 2 ? 31 : count == 3 ? 15 : 7);
-            if (n - at < count) { if (more) break; code = 0xfffd; count = 1; }
+            if (oem && c >= 128) count = 1;
+            code = count == 1 ? (c < 128 ? c : ui_invalid_byte((unsigned char)c, winpeas)) : c & (count == 2 ? 31 : count == 3 ? 15 : 7);
+            if (n - at < count) { if (more) break; code = ui_invalid_byte((unsigned char)c, winpeas); count = 1; }
             else if (count > 1) {
                 int valid = 1;
                 for (size_t j = 1; j < count; j++) { if ((raw[at+j] & 192) != 128) valid = 0; code = (code << 6) | (raw[at+j] & 63); }
                 if (!valid || (count == 2 && code < 128) || (count == 3 && code < 2048) ||
-                    (count == 4 && code < 65536) || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) { code = 0xfffd; count = 1; }
+                    (count == 4 && code < 65536) || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) { code = ui_invalid_byte((unsigned char)c, winpeas); count = 1; }
             }
         }
         used += ui_codepoint(text + used, code); at += count;
     }
     text[used] = 0; *consumed = at; return text;
+}
+
+/* Apply terminal backspaces from WinPEAS's animated progress line before Sliver displays it. */
+static void ui_backspaces(char *text) {
+    char *write = text;
+    for (char *read = text; *read; read++) {
+        if (*read == '\b') {
+            if (write > text && write[-1] != '\n' && write[-1] != '\r') {
+                do { write--; } while (write > text && ((unsigned char)*write & 192) == 128);
+            }
+        } else *write++ = *read;
+    }
+    *write = 0;
 }
 
 static char *ui_lines(char *text, int mode, unsigned lines) {
@@ -173,6 +220,7 @@ static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wa
         return emit(cb, message);
     }
     int encoding = ui_encoding(probe, sample);
+    int winpeas = !strcmp(ui_name((size_t)index), "winpeas") || !strcmp(ui_name((size_t)index), "winpeas-bat");
     unsigned long long start = mode ? 0 : cursor->offset;
     if (mode == 3 && info.bytes > UI_LIMIT) start = info.bytes - UI_LIMIT;
     if (encoding) start -= start % 2;
@@ -184,8 +232,11 @@ static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wa
     size_t count = fread(raw, 1, wanted, file); int failed = ferror(file); fclose(file);
     if (failed) { free(raw); return emit(cb, "ERROR: failed reading the tool log\n"); }
     size_t consumed = 0;
-    char *decoded = ui_decode(raw, count, encoding, start == 0, start + count < info.bytes || !strcmp(info.status, "RUNNING"), &consumed);
+    int more_input = start + count < info.bytes || !strcmp(info.status, "RUNNING");
+    int oem = winpeas && !encoding && ui_invalid_utf8(raw, count, more_input);
+    char *decoded = ui_decode(raw, count, encoding, winpeas, oem, start == 0, more_input, &consumed);
     free(raw); if (!decoded) return emit(cb, "ERROR: out of memory decoding the log\n");
+    if (winpeas) ui_backspaces(decoded);
     char *body = ui_lines(decoded, mode, lines);
     if (!mode || mode == 4) {
         cursor->offset = start + consumed; cursor->pid = info.pid;

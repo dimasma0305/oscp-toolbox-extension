@@ -91,7 +91,15 @@ try {
     $first = Read-UI 'output --reset'; $second = Read-UI 'output'
     Assert-UI (-not $first.Contains('😀') -and $second.Contains('😀DONE') -and -not ($first + $second).Contains('�')) 'Split surrogate pair was lost.'
     [IO.File]::WriteAllBytes($primary, [Text.Encoding]::UTF8.GetBytes("first`0second`n"))
-    Assert-UI ((Read-UI 'output --reset').Contains('first\0second')) 'Embedded NUL hid the body.'
+    Assert-UI ((Read-UI 'output --reset').Contains('firstsecond')) 'WinPEAS NUL gap was not removed.'
+    $generic = Join-Path $stage 'oscp-godpotato.log'
+    [IO.File]::WriteAllBytes($generic, [Text.Encoding]::UTF8.GetBytes("first`0second`n"))
+    Assert-UI ((Read-UI 'use godpotato').Contains('first\0second')) 'Embedded NUL hid a non-WinPEAS body.'
+    Read-UI 'use winpeas' | Out-Null
+    [IO.File]::WriteAllBytes($primary, [byte[]](0xC9,0xCD,0xBB,10,65,0,0,66,10,91,45,45,93,32,124,8,47,10))
+    $winpeas = Read-UI 'output --reset'
+    Assert-UI ($winpeas.Contains("╔═╗`nAB`n[--] /`n")) ("WinPEAS CP437, NUL gaps, or progress backspaces were not decoded: " + $winpeas)
+    Assert-UI (-not $winpeas.Contains('\0') -and -not $winpeas.Contains('�') -and -not $winpeas.Contains("`b")) 'WinPEAS display still contains binary/control noise.'
     [IO.File]::WriteAllText($primary, "new run`n", (New-Object Text.UTF8Encoding($false)))
     Assert-UI ((Read-UI 'output').Contains("new run`n")) 'Truncation/replacement was not detected.'
     Assert-UI ((Read-UI 'output --wait 0').Contains('No new output')) 'Empty output state missing.'
@@ -120,7 +128,7 @@ try {
     Assert-UI ($result.Contains('fixture-complete') -and $result.Contains('exited with code 7')) 'Nonzero exit status lost.'
     $timeoutDll = Join-Path (Split-Path -Parent $dll) 'timeout-toolbox.dll'
     $result = [ToolUIFixture]::Invoke($timeoutDll, 'OsCpWinPEAS', 'slow')
-    Assert-UI ($result.Contains('Wait limit reached') -and $result.Contains('Partial output')) 'Timeout did not return partial output clearly.'
+    Assert-UI ($result.Contains('Scan still running') -and $result.Contains('fixture-start')) 'Timeout did not return partial output clearly.'
     Start-Sleep -Seconds 2
     $result = Read-UI 'winpeas all' 'OsCpToolOutput'
     Assert-UI ($result.Contains('fixture-complete')) 'Timed-out scan log was lost.'
@@ -141,7 +149,7 @@ try {
     $result = Read-UI 'empty' 'OsCpSharpDPAPI'
     Assert-UI ($result.Contains('[No output was produced.]') -and $result.Contains('Log:')) 'Empty output was not explained.'
     $result = [ToolUIFixture]::Invoke($timeoutDll, 'OsCpSharpDPAPI', 'slow')
-    Assert-UI ($result.Contains('Wait limit reached') -and $result.Contains('Log:')) 'Non-WinPEAS wait-limit status missing.'
+    Assert-UI ($result.Contains('Scan still running') -and $result.Contains('Log:')) 'Non-WinPEAS wait-limit status missing.'
     Start-Sleep -Seconds 2
     Assert-UI ((Read-UI 'sharpdpapi all' 'OsCpToolOutput').Contains('fixture-complete')) 'Non-WinPEAS timeout lost output.'
     foreach ($pair in @{
