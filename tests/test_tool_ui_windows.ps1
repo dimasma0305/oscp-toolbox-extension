@@ -125,6 +125,42 @@ try {
     $result = Read-UI 'winpeas all' 'OsCpToolOutput'
     Assert-UI ($result.Contains('fixture-complete')) 'Timed-out scan log was lost.'
     Write-Output 'PASS: direct WinPEAS output waits for child completion, reports exit code, and preserves logs after wait expiry.'
+    # Every normal tool export uses the same completion reader. Never run a real tool.
+    $exeFixtures = @{
+        OsCpGodPotato='GodPotato-NET4.exe'; OsCpMimikatz='mimikatz.exe'; OsCpNcat='ncat.exe';
+        OsCpPrintSpoofer='PrintSpoofer64.exe'; OsCpRubeus='Rubeus.exe'; OsCpSharpDPAPI='SharpDPAPI.exe';
+        OsCpSharpGPOAbuse='SharpGPOAbuse.exe'; OsCpSharpHound='SharpHound.exe'; OsCpSnaffler='Snaffler.exe'
+    }
+    foreach ($pair in $exeFixtures.GetEnumerator()) {
+        Copy-Item -LiteralPath $childFixture -Destination (Join-Path $stage $pair.Value)
+        $result = Read-UI '"hello world"' $pair.Key
+        Assert-UI ($result.Contains('fixture-complete') -and $result.Contains('fixture-stderr') -and $result.Contains('argument=hello world') -and $result.Contains('exited with code 0')) ("Missing direct output/arguments: " + $pair.Key)
+    }
+    $result = Read-UI 'fail' 'OsCpSharpDPAPI'
+    Assert-UI ($result.Contains('exited with code 7') -and $result.Contains('fixture-complete')) 'Non-WinPEAS exit code lost.'
+    $result = Read-UI 'empty' 'OsCpSharpDPAPI'
+    Assert-UI ($result.Contains('[No output was produced.]') -and $result.Contains('Log:')) 'Empty output was not explained.'
+    $result = [ToolUIFixture]::Invoke($timeoutDll, 'OsCpSharpDPAPI', 'slow')
+    Assert-UI ($result.Contains('Wait limit reached') -and $result.Contains('Log:')) 'Non-WinPEAS wait-limit status missing.'
+    Start-Sleep -Seconds 2
+    Assert-UI ((Read-UI 'sharpdpapi all' 'OsCpToolOutput').Contains('fixture-complete')) 'Non-WinPEAS timeout lost output.'
+    foreach ($pair in @{
+        OsCpPowerUp='PowerUp-CLI.ps1'; OsCpPrivescCheck='PrivescCheck-CLI.ps1';
+        OsCpConPty='ConPty-CLI.ps1'; OsCpPowercat='Powercat-CLI.ps1'; OsCpSnafflerColor='SnafflerColor-CLI.ps1'
+    }.GetEnumerator()) {
+        [IO.File]::WriteAllText((Join-Path $stage $pair.Value), 'Write-Output "fixture-script"; [Console]::Error.WriteLine("fixture-script-stderr")', (New-Object Text.UTF8Encoding($false)))
+        $result = Read-UI '' $pair.Key
+        Assert-UI ($result.Contains('fixture-script') -and $result.Contains('exited with code 0')) ("Script output missing: " + $pair.Key)
+    }
+    [IO.File]::WriteAllText((Join-Path $stage 'winPEAS.bat'), "@echo fixture-batch`r`n@exit /b 7`r`n", (New-Object Text.UTF8Encoding($false)))
+    $result = Read-UI '' 'OsCpWinPEASBat'
+    Assert-UI ($result.Contains('fixture-batch') -and $result.Contains('exited with code 7')) 'Batch output/status missing.'
+    Write-Output 'PASS: all 16 Windows core tool exports return output directly; arguments, stderr, zero/nonzero exits, empty output and wait-limit recovery.'
+    Copy-Item -LiteralPath $childFixture -Destination (Join-Path $siftStage 'sift.exe')
+    [IO.File]::WriteAllText((Join-Path $siftStage '.complete'), '')
+    $result = [ToolUIFixture]::Invoke((Join-Path (Split-Path -Parent $dll) 'sift-toolbox.dll'), 'OsCpSift', '')
+    Assert-UI ($result.Contains('fixture-complete') -and $result.Contains('exited with code 0')) 'Sift direct output missing.'
+    Write-Output 'PASS: separate Sift package also returns completion output directly.'
 
 } finally {
     [ToolUIFixture]::Release()

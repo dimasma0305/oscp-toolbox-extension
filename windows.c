@@ -290,6 +290,12 @@ static int completed_tool(size_t index, const char *result, sliver_output cb);
 #ifndef OSCP_WINPEAS_WAIT_MS
 #define OSCP_WINPEAS_WAIT_MS 600000
 #endif
+#ifndef OSCP_TOOL_WAIT_MS
+#define OSCP_TOOL_WAIT_MS 30000
+#endif
+#ifndef OSCP_BACKGROUND_WAIT_MS
+#define OSCP_BACKGROUND_WAIT_MS 1500
+#endif
 
 static int tool_stage_dir(size_t index, wchar_t *dir, size_t cap) {
 #ifndef TOOLBOX_SIFT
@@ -381,10 +387,16 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
             }
         }
     }
-    if (!strcmp(tools[index].name, "oscp-winpeas") || !strcmp(tools[index].name, "oscp-winpeas-bat")) {
+    {
+        DWORD wait_ms = OSCP_TOOL_WAIT_MS;
+        if (!strcmp(tools[index].name, "oscp-winpeas") || !strcmp(tools[index].name, "oscp-winpeas-bat"))
+            wait_ms = OSCP_WINPEAS_WAIT_MS;
+        if (!strcmp(tools[index].name, "oscp-ncat") || !strcmp(tools[index].name, "oscp-conpty") ||
+            !strcmp(tools[index].name, "oscp-powercat"))
+            wait_ms = OSCP_BACKGROUND_WAIT_MS;
         ui_started(index);
         CloseHandle(process.hThread);
-        DWORD wait = WaitForSingleObject(process.hProcess, OSCP_WINPEAS_WAIT_MS);
+        DWORD wait = WaitForSingleObject(process.hProcess, wait_ms);
         char result[256];
         DWORD exit_code = 0;
         if (wait == WAIT_OBJECT_0 && GetExitCodeProcess(process.hProcess, &exit_code))
@@ -396,13 +408,6 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
         CloseHandle(process.hProcess);
         return completed_tool(index, result, cb);
     }
-    char output[800];
-    snprintf(output, sizeof(output), "STARTED %s pid=%lu\nRead output: oscp-tool-output\nSelect runs: oscp-tool\n",
-             tools[index].name, (unsigned long)process.dwProcessId);
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    ui_started(index);
-    return emit(cb, output);
 }
 
 static void status_one(size_t index, char *message, size_t cap) {

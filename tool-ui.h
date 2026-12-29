@@ -198,11 +198,12 @@ static int ui_output(int index, int mode, unsigned lines, int reset, unsigned wa
         ui_name(index), info.status, info.pid, size, mode && mode != 4 ? "Preview: " : "Read: ", start, start + consumed, info.bytes,
         more ? " | more available" : "");
     if (result) {
-        snprintf(header, sizeof(header), "%s | %s\nLog: %s\n%s\n\n",
-            ui_name(index), result, info.path,
+        snprintf(header, sizeof(header), "%s | %s\nCaptured: %s (%llu bytes)\nLog: %s\n%s\n\n",
+            ui_name(index), result, size, info.bytes, info.path,
             more ? "Output capped at 4 MiB; complete output is in the log." : "");
     }
-    const char *notice = !*body && result ? "[No output was produced.]\n" : !*body ? "[No new output. Caught up. Replay: oscp-tool-output all. Wait: oscp-tool-output wait 10.]\n" : "";
+    const char *notice = !*body && result && strstr(result, "still running") ? "[No output captured yet; process is still running.]\n" :
+        !*body && result ? "[No output was produced.]\n" : !*body ? "[No new output. Caught up. Replay: oscp-tool-output all. Wait: oscp-tool-output wait 10.]\n" : "";
     const char *hint = more && !result ? "\n[More output: run oscp-tool-output again. Replay: oscp-tool-output all.]\n" : "";
     size_t length = strlen(header) + strlen(body) + strlen(notice) + strlen(hint);
     char *message = malloc(length + 1);

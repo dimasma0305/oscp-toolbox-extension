@@ -9,6 +9,7 @@
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #include <wordexp.h>
 
@@ -182,6 +183,17 @@ static int process_info(pid_t pid, unsigned long long *start, char *state) {
     return 1;
 }
 
+static int completed_tool(size_t index, const char *result, sliver_output cb);
+#ifndef OSCP_TOOL_WAIT_MS
+#define OSCP_TOOL_WAIT_MS 30000
+#endif
+#ifndef OSCP_SCAN_WAIT_MS
+#define OSCP_SCAN_WAIT_MS 600000
+#endif
+#ifndef OSCP_BACKGROUND_WAIT_MS
+#define OSCP_BACKGROUND_WAIT_MS 1500
+#endif
+
 static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
     if (index >= sizeof(tools)/sizeof(tools[0])) return emit(cb, "ERROR: unknown tool\n");
     if (size > 4096) return emit(cb, "ERROR: arguments too long\n");
@@ -220,6 +232,7 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
             argv[at] = NULL;
             execv(argv[0], argv);
         }
+        perror("Tool execution failed");
         _exit(127);
     }
     wordfree(&parsed);
@@ -231,11 +244,36 @@ static int run_tool(size_t index, char *args, uint32_t size, sliver_output cb) {
         FILE *record = fopen(state_path, "w");
         if (record) { fprintf(record, "%ld %llu\n", (long)pid, start); fclose(record); }
     }
-    char message[256];
-    snprintf(message, sizeof(message), "STARTED %s pid=%ld\nRead output: oscp-linux-output\nSelect runs: oscp-tool\n",
-             tools[index].name, (long)pid);
     ui_started(index);
-    return emit(cb, message);
+    unsigned wait_ms = tools[index].shell ? OSCP_SCAN_WAIT_MS :
+        tools[index].ligolo || !strcmp(tools[index].name, "oscp-pspy") ? OSCP_BACKGROUND_WAIT_MS : OSCP_TOOL_WAIT_MS;
+    struct timespec started, now;
+    int clock_ok = clock_gettime(CLOCK_MONOTONIC, &started) == 0;
+    char result[256];
+    for (;;) {
+        int status = 0;
+        pid_t waited = waitpid(pid, &status, WNOHANG);
+        if (waited == pid) {
+            if (WIFEXITED(status))
+                snprintf(result, sizeof(result), "Process exited with code %d", WEXITSTATUS(status));
+            else if (WIFSIGNALED(status))
+                snprintf(result, sizeof(result), "Process terminated by signal %d", WTERMSIG(status));
+            else snprintf(result, sizeof(result), "Process ended; status could not be classified. Log retained.");
+            break;
+        }
+        if (waited < 0 && errno == EINTR) continue;
+        if (waited < 0) {
+            snprintf(result, sizeof(result), "Cannot confirm process completion (%s). Log retained.", strerror(errno));
+            break;
+        }
+        if (!clock_ok || clock_gettime(CLOCK_MONOTONIC, &now) < 0 ||
+            (now.tv_sec - started.tv_sec) * 1000LL + (now.tv_nsec - started.tv_nsec) / 1000000LL >= wait_ms) {
+            snprintf(result, sizeof(result), "Wait limit reached; process still running. Partial output below; full log retained.");
+            break;
+        }
+        usleep(20000);
+    }
+    return completed_tool(index, result, cb);
 }
 
 static void status_one(size_t index, char *message, size_t cap) {
@@ -283,6 +321,9 @@ static void ui_pause(void) { usleep(200000); }
 #define UI_SEEK fseeko
 #define UI_TELL ftello
 #include "tool-ui.h"
+static int completed_tool(size_t index, const char *result, sliver_output cb) {
+    return ui_output((int)index, 4, 0, 1, 0, result, cb);
+}
 static int status_tool(char *args, uint32_t size, sliver_output cb) { return ui_dispatch(args, size, cb, 2); }
 static int output_tool(char *args, uint32_t size, sliver_output cb) { return ui_dispatch(args, size, cb, 1); }
 __attribute__((visibility("default"))) int OsCpTools(char *args, uint32_t size, sliver_output cb) { return ui_dispatch(args, size, cb, 0); }

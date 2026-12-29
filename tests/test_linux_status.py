@@ -41,13 +41,14 @@ def main():
         assembly = work / "kit.S"
         assembly.write_text(".section .rodata\n.globl toolkit_start\ntoolkit_start:\n.byte 0\n.globl toolkit_end\ntoolkit_end:\n.section .note.GNU-stack,\"\",@progbits\n")
         binary = work / "linux-test.so"
-        subprocess.run(["gcc", "-std=c11", "-fPIC", "-shared", "-I", str(ROOT), "-o", str(binary),
+        subprocess.run(["gcc", "-std=c11", "-fPIC", "-shared", "-DOSCP_SCAN_WAIT_MS=50", "-I", str(ROOT), "-o", str(binary),
                         str(source), str(assembly)], check=True)
         library = ctypes.CDLL(str(binary))
         assert "NOT_STARTED" in invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")
         listing = invoke(library, "OsCpLinuxStatus", b"--all")
         assert all(name in listing for name in ("linpeas", "lse", "pspy", "ligolo-agent"))
-        assert "STARTED oscp-linpeas" in invoke(library, "OsCpLinPEAS")
+        partial = invoke(library, "OsCpLinPEAS")
+        assert "Wait limit reached" in partial and "Log:" in partial, partial
         assert "RUNNING" in invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")
         time.sleep(2.5)
         result = invoke(library, "OsCpLinuxStatus", b"oscp-linpeas")

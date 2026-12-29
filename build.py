@@ -50,7 +50,7 @@ LINUX_COMMANDS = [
     ("oscp-linux-status", "OsCpLinuxStatus"),
 ]
 SIFT_COMMANDS = [("oscp-sift", "OsCpSift"), ("oscp-sift-output", "OsCpSiftOutput"), ("oscp-sift-status", "OsCpSiftStatus")]
-CORE_VERSION = "1.2.3"
+CORE_VERSION = "1.2.4"
 UPLOAD_VERSION = "1.1.0"
 UPLOAD_WINDOWS_EXTRA = {
     "sift.exe": "sift.exe",

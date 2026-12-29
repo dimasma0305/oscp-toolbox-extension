@@ -50,6 +50,8 @@ jobs:
           PY
       - name: Verify Linux status transitions
         run: python3 tests/test_linux_status.py
+      - name: Verify direct completion output with harmless children
+        run: python3 tests/test_completion.py
       - name: Verify upload-only packaging and Linux staging
         run: python3 tests/test_upload.py --keep-build /tmp/oscp-upload-fixtures
       - name: Verify native tool UI and text decoding
@@ -67,6 +69,7 @@ jobs:
             /tmp/oscp-tool-ui-fixtures/windows-toolbox.dll
             /tmp/oscp-tool-ui-fixtures/oscp-tool.json
             /tmp/oscp-tool-ui-fixtures/completion-fixture.exe
+            /tmp/oscp-tool-ui-fixtures/sift-toolbox.dll
             /tmp/oscp-tool-ui-fixtures/timeout-toolbox.dll
 
   windows-upload:

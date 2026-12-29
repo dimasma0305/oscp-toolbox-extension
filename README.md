@@ -10,19 +10,28 @@ corresponding tool files. Tool commands stage and launch their tool;
 ## Quick start
 
 Install `oscp-tool` once from the OSCP Armory. Select your Sliver session normally.
-Run WinPEAS and receive its output automatically when it finishes:
+All Windows and Linux tool commands return their captured output directly:
 
 ```text
 oscp-winpeas --timeout 900
+oscp-sharpdpapi --timeout 120 -- credentials /password:EXAMPLE_PASSWORD
+oscp-linpeas --timeout 900
 ```
 
-The command waits up to ten minutes and returns decoded stdout/stderr plus the
-process exit code. `--timeout 900` allows time for transfer, staging and execution;
-Sliver's default 60-second RPC timeout can expire before a scan finishes. This is
-completion output, not live streaming. No separate output command is needed for
-a normal completed run. `oscp-winpeas-bat` behaves the same way.
+Completed commands return decoded stdout/stderr plus the process exit code in
+one output callback. Empty output is explicitly reported. This is completion
+output, not continuous live streaming; stock Sliver requires no patch.
 
-The complete log stays on the target. A scan still running after ten minutes
+| Tool kind | Maximum wait before returning output |
+| --- | --- |
+| WinPEAS EXE/BAT, linPEAS, LSE | Ten minutes; use `--timeout 900` |
+| Other tools, including SharpDPAPI, Rubeus, Snaffler and Sift | Thirty seconds; use `--timeout 120` |
+| Ncat, ConPty, Powercat, pspy and the Linux agent adapter | 1.5 seconds for startup output; ongoing process logs remain available |
+
+Sliver's timeout includes transfer/staging as well as this wait. Normal completed
+runs require no separate output command. Arguments after `--` belong to the tool.
+
+The complete log stays on the target. A tool still running after its wait limit
 returns partial output with an explicit notice; it is not terminated. Console
 output is capped at 4 MiB, with the full log path shown. A client timeout does not
 cancel the child process. Recovery commands remain available for old/running logs:
@@ -32,15 +41,15 @@ oscp-tool-output winpeas all
 oscp-tool-status
 ```
 
-Other tool commands retain their existing background behavior. Use
-`oscp-tool-output` to read their logs; a name is optional and defaults to the latest
-run. Linux tools and `oscp-upload` retain their existing behavior.
+For a long-running tool, read subsequent output with `oscp-tool use NAME`.
+The reader, status helpers and upload-only command keep their existing behavior;
+the uploader does not start tools. The separate Ligolo extension is unchanged.
 
 **Install — Sliver console:**
 
 ```text
 armory refresh --ignore-cache
-armory install oscp-tool --armory oscp-armory
+armory install oscp-all --armory oscp-armory --force
 ```
 
 This is a standard Armory extension; use your unmodified Sliver client.
